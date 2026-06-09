@@ -34,6 +34,7 @@ interface BlockConditionalProps {
   languageCode: string;
   prefilledResponseData?: TResponseData;
   skipPrefilled?: boolean;
+  prefillNeedsConfirmationIds?: Set<string>;
   ttc: TResponseTtc;
   setTtc: (ttc: TResponseTtc) => void;
   surveyId: string;
@@ -57,6 +58,7 @@ export function BlockConditional({
   languageCode,
   prefilledResponseData,
   skipPrefilled,
+  prefillNeedsConfirmationIds,
   ttc,
   setTtc,
   surveyId,
@@ -159,12 +161,17 @@ export function BlockConditional({
         onChange(prefilledData);
 
         // If skipPrefilled and ALL elements are prefilled, auto-submit
+        // (but not if any element has "other" free text that needs user confirmation)
         if (skipPrefilled) {
           const allElementsPrefilled = block.elements.every(
             (element) => prefilledResponseData[element.id] !== undefined
           );
 
-          if (allElementsPrefilled) {
+          const hasElementNeedingConfirmation = block.elements.some(
+            (element) => prefillNeedsConfirmationIds?.has(element.id)
+          );
+
+          if (allElementsPrefilled && !hasElementNeedingConfirmation) {
             const prefilledTtc: TResponseTtc = {};
             block.elements.forEach((element) => {
               prefilledTtc[element.id] = 0; // 0 TTC for prefilled/skipped questions

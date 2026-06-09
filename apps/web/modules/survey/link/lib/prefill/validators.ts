@@ -35,6 +35,14 @@ export const validateMultipleChoiceSingle = (
   // Try matching by ID or label (new: supports both)
   const matchedChoice = matchOptionByIdOrLabel(element.choices, answer, language);
   if (matchedChoice) {
+    // If matched choice IS the "other" option, treat as "other" path (needs user confirmation)
+    if (matchedChoice.id === "other") {
+      return {
+        isValid: true,
+        type: TSurveyElementTypeEnum.MultipleChoiceSingle,
+        matchedChoice: null,
+      };
+    }
     return {
       isValid: true,
       type: TSurveyElementTypeEnum.MultipleChoiceSingle,
@@ -88,6 +96,11 @@ export const validateMultipleChoiceMulti = (
     const matchedChoice = matchOptionByIdOrLabel(element.choices, ans, language);
 
     if (matchedChoice) {
+      // If matched choice IS the "other" option, treat the value as "other" text
+      if (matchedChoice.id === "other") {
+        // The value is the "Other" label itself — skip (no free text to add)
+        continue;
+      }
       const label = matchedChoice.label[language];
       if (label) {
         matched.push(label);
@@ -95,7 +108,7 @@ export const validateMultipleChoiceMulti = (
       continue;
     }
 
-    // Check if it's the "Other" label itself
+    // Check if it's the "Other" label itself (matched via default language fallback)
     if (ans === lastChoiceLabel) {
       continue;
     }
@@ -104,13 +117,19 @@ export const validateMultipleChoiceMulti = (
     if (hasOther) {
       freeTextOtherCount++;
       if (freeTextOtherCount > 1) {
-        return invalid(TSurveyElementTypeEnum.MultipleChoiceMulti); // Only one free-text "other" value allowed
+        // Skip additional free-text "other" values (only one allowed)
+        continue;
       }
       others.push(ans);
     } else {
-      // No "other" option and doesn't match any choice
-      return invalid(TSurveyElementTypeEnum.MultipleChoiceMulti);
+      // No "other" option and doesn't match any choice — skip this value
+      continue;
     }
+  }
+
+  // If no valid values found at all, invalidate
+  if (matched.length === 0 && others.length === 0) {
+    return invalid(TSurveyElementTypeEnum.MultipleChoiceMulti);
   }
 
   return {
@@ -166,18 +185,37 @@ export const validatePictureSelection = (
 
   const answerChoices = parseCommaSeparated(answer);
   const selectedIds: string[] = [];
+  const seenIds = new Set<string>();
 
-  // Validate all indices and collect selected IDs
+  // Validate all values and collect selected IDs
   for (const ans of answerChoices) {
+    // Try matching as choice ID first
+    const choiceById = element.choices.find((c) => c.id === ans);
+    if (choiceById?.id) {
+      if (!seenIds.has(choiceById.id)) {
+        seenIds.add(choiceById.id);
+        selectedIds.push(choiceById.id);
+      }
+      continue;
+    }
+
+    // Fall back to 1-based index (backward compatibility)
     const num = parseNumber(ans);
-    if (num === null || num < 1 || num > element.choices.length) {
-      return invalid(TSurveyElementTypeEnum.PictureSelection);
+    if (num !== null && num >= 1 && num <= element.choices.length) {
+      const choice = element.choices[num - 1];
+      if (choice?.id && !seenIds.has(choice.id)) {
+        seenIds.add(choice.id);
+        selectedIds.push(choice.id);
+      }
+      continue;
     }
-    const index = num - 1;
-    const choice = element.choices[index];
-    if (choice?.id) {
-      selectedIds.push(choice.id);
-    }
+
+    // Invalid value — skip (don't invalidate entire field)
+  }
+
+  // If no valid selections found, invalidate
+  if (selectedIds.length === 0) {
+    return invalid(TSurveyElementTypeEnum.PictureSelection);
   }
 
   // Apply allowMulti constraint

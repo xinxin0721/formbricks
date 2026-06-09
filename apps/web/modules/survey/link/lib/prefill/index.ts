@@ -1,8 +1,10 @@
 import { TResponseData } from "@formbricks/types/responses";
+import { TSurveyElementTypeEnum } from "@formbricks/types/surveys/elements";
 import { TSurvey } from "@formbricks/types/surveys/types";
 import { FORBIDDEN_IDS } from "@formbricks/types/surveys/validation";
 import { getElementsFromBlocks } from "@/modules/survey/lib/client-utils";
 import { transformElement } from "./transformers";
+import { TPrefillResult } from "./types";
 import { validateElement } from "./validators";
 
 /**
@@ -12,11 +14,14 @@ import { validateElement } from "./validators";
  * - Option ID or label matching for choice-based elements (single/multi-select, ranking, picture selection)
  * - Comma-separated values for multi-select and ranking
  * - Backward compatibility with label-based prefilling
+ * - Default language label fallback for multilingual surveys
+ * - Choice ID prefill for picture selection (in addition to 1-based indices)
  *
  * @param survey - The survey object containing blocks and elements
  * @param searchParams - URL search parameters (e.g., from useSearchParams() or new URLSearchParams())
  * @param languageId - Current language code for label matching
- * @returns Object with element IDs as keys and prefilled values, or undefined if no valid prefills
+ * @returns Object with element IDs as keys and prefilled values, plus metadata for confirmation tracking,
+ *          or undefined if no valid prefills
  *
  * @example
  * // Single select with option ID
@@ -38,8 +43,9 @@ export const getPrefillValue = (
   survey: TSurvey,
   searchParams: URLSearchParams,
   languageId: string
-): TResponseData | undefined => {
+): TPrefillResult | undefined => {
   const prefillData: TResponseData = {};
+  const needsConfirmationIds = new Set<string>();
   const elements = getElementsFromBlocks(survey.blocks);
 
   searchParams.forEach((value, key) => {
@@ -64,10 +70,25 @@ export const getPrefillValue = (
       // Transform the value using pre-matched data from validation
       const transformedValue = transformElement(validationResult, value, languageId);
       prefillData[element.id] = transformedValue;
+
+      // Track elements with "other" free text that need user confirmation
+      if (
+        (element.type === TSurveyElementTypeEnum.MultipleChoiceSingle &&
+          validationResult.type === TSurveyElementTypeEnum.MultipleChoiceSingle &&
+          validationResult.matchedChoice === null &&
+          value.trim() !== "") ||
+        (element.type === TSurveyElementTypeEnum.MultipleChoiceMulti &&
+          validationResult.type === TSurveyElementTypeEnum.MultipleChoiceMulti &&
+          validationResult.others.length > 0)
+      ) {
+        needsConfirmationIds.add(element.id);
+      }
     } catch (error) {
       // Catch any errors to prevent one bad prefill from breaking all prefills
       console.error(`[Prefill] Error processing prefill for ${key}:`, error);
     }
   });
-  return Object.keys(prefillData).length > 0 ? prefillData : undefined;
+  return Object.keys(prefillData).length > 0
+    ? { responseData: prefillData, needsConfirmationIds }
+    : undefined;
 };

@@ -89,6 +89,7 @@ export function Survey({
   isRedirectDisabled = false,
   prefillResponseData,
   skipPrefilled,
+  prefillNeedsConfirmationIds,
   languageCode,
   getSetIsError,
   getSetIsResponseSendingFinished,
@@ -1159,6 +1160,7 @@ export function Survey({
               isFirstBlock={block.id === localSurvey.blocks[0]?.id}
               skipPrefilled={skipPrefilled && !isNavigatingBackRef.current}
               prefilledResponseData={offset === 0 ? prefillResponseData : undefined}
+              prefillNeedsConfirmationIds={offset === 0 ? prefillNeedsConfirmationIds : undefined}
               isLastBlock={block.id === localSurvey.blocks[localSurvey.blocks.length - 1].id}
               languageCode={selectedLanguage}
               autoFocusEnabled={autoFocusEnabled}

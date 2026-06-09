@@ -1,3 +1,4 @@
+import { TResponseData } from "@formbricks/types/responses";
 import { TSurveyElementChoice, TSurveyElementTypeEnum } from "@formbricks/types/surveys/elements";
 
 type TInvalidResult = {
@@ -62,3 +63,12 @@ export const isPictureSelectionResult = (
   result: TValidationResult
 ): result is TPictureSelectionValidResult & { type: TSurveyElementTypeEnum.PictureSelection } =>
   result.isValid && result.type === TSurveyElementTypeEnum.PictureSelection;
+
+/**
+ * Result from getPrefillValue, containing both the response data
+ * and metadata about which elements need user confirmation before submission.
+ */
+export type TPrefillResult = {
+  responseData: TResponseData;
+  needsConfirmationIds: Set<string>;
+};

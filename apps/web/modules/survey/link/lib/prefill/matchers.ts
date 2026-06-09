@@ -17,7 +17,11 @@ export const matchOptionByIdOrLabel = (
   const matchById = choices.find((choice) => choice.id === value);
   if (matchById) return matchById;
 
-  const matchByLabel = choices.find((choice) => choice.label[languageCode] === value);
+  const matchByLabel = choices.find(
+    (choice) =>
+      choice.label[languageCode] === value ||
+      (languageCode !== "default" && choice.label["default"] === value)
+  );
   if (matchByLabel) return matchByLabel;
 
   return null;

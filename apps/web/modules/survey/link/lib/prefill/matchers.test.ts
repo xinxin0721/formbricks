@@ -4,9 +4,9 @@ import { matchMultipleOptionsByIdOrLabel, matchOptionByIdOrLabel } from "./match
 
 describe("matchOptionByIdOrLabel", () => {
   const choices = [
-    { id: "choice-1", label: { en: "First", de: "Erste" } },
-    { id: "choice-2", label: { en: "Second", de: "Zweite" } },
-    { id: "other", label: { en: "Other", de: "Andere" } },
+    { id: "choice-1", label: { default: "First", en: "First", de: "Erste" } },
+    { id: "choice-2", label: { default: "Second", en: "Second", de: "Zweite" } },
+    { id: "other", label: { default: "Other", en: "Other", de: "Andere" } },
   ];
 
   test("matches by ID", () => {
@@ -47,6 +47,27 @@ describe("matchOptionByIdOrLabel", () => {
     const specialChoices = [{ id: "c1", label: { en: "Option (1)" } }];
     const result = matchOptionByIdOrLabel(specialChoices, "Option (1)", "en");
     expect(result).toEqual(specialChoices[0]);
+  });
+
+  test("falls back to default language label when current language doesn't match", () => {
+    const result = matchOptionByIdOrLabel(choices, "First", "de"); // "First" is English label, searching in German
+    expect(result).toEqual(choices[0]);
+  });
+
+  test("prefers current language label over default language label", () => {
+    const conflictChoices = [
+      { id: "c1", label: { default: "Shared", en: "English Label" } },
+      { id: "c2", label: { default: "English Label", en: "Another" } },
+    ];
+    // When languageCode is "en", "English Label" should match c1 (by en label) not c2 (by default)
+    const result = matchOptionByIdOrLabel(conflictChoices, "English Label", "en");
+    expect(result).toEqual(conflictChoices[0]);
+  });
+
+  test("does not redundantly check default when languageCode is already default", () => {
+    const defaultChoices = [{ id: "c1", label: { default: "Option" } }];
+    const result = matchOptionByIdOrLabel(defaultChoices, "Option", "default");
+    expect(result).toEqual(defaultChoices[0]);
   });
 });
 

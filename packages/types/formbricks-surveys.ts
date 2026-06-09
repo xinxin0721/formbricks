@@ -21,6 +21,7 @@ export interface SurveyBaseProps {
   isRedirectDisabled?: boolean;
   prefillResponseData?: TResponseData;
   skipPrefilled?: boolean;
+  prefillNeedsConfirmationIds?: Set<string>;
   languageCode: string;
   dir?: "ltr" | "rtl" | "auto";
   setDir?: (dir: "ltr" | "rtl" | "auto") => void;

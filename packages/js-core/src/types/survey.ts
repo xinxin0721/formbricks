@@ -18,6 +18,7 @@ export interface SurveyBaseProps {
   isRedirectDisabled?: boolean;
   prefillResponseData?: TResponseData;
   skipPrefilled?: boolean;
+  prefillNeedsConfirmationIds?: Set<string>;
   languageCode: string;
   onFileUpload: (file: TFileUploadParams["file"], config?: TUploadFileConfig) => Promise<string>;
   responseCount?: number;

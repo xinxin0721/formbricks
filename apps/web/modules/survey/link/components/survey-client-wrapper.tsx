@@ -102,7 +102,7 @@ export const SurveyClientWrapper = ({
     return isValid;
   }, [welcomeCardEnabled, elements, startAt]);
 
-  const prefillValue = getPrefillValue(survey, searchParams, languageCode);
+  const prefillResult = getPrefillValue(survey, searchParams, languageCode);
   const [autoFocus, setAutoFocus] = useState(false);
 
   // Enable autofocus only when not in iframe
@@ -194,8 +194,9 @@ export const SurveyClientWrapper = ({
           isBrandingEnabled={workspace.linkSurveyBranding}
           shouldResetQuestionId={false}
           autoFocus={autoFocus}
-          prefillResponseData={prefillValue}
+          prefillResponseData={prefillResult?.responseData}
           skipPrefilled={skipPrefilled}
+          prefillNeedsConfirmationIds={prefillResult?.needsConfirmationIds}
           responseCount={responseCount}
           getSetBlockId={(f: (value: string) => void) => {
             setBlockId = f;
