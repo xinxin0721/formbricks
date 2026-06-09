@@ -48,7 +48,9 @@ describe("deleteWebhook", () => {
 
     const deletedWebhook = await deleteWebhook("test-webhook-id");
 
-    expect(deletedWebhook).toEqual(mockedWebhook);
+    const { secret: _, ...expectedWebhook } = mockedWebhook;
+    expect(deletedWebhook).toEqual(expectedWebhook);
+    expect(deletedWebhook).not.toHaveProperty("secret");
     expect(prisma.webhook.delete).toHaveBeenCalledWith({
       where: {
         id: "test-webhook-id",
@@ -74,7 +76,9 @@ describe("deleteWebhook", () => {
 
     const deletedWebhook = await deleteWebhook("test-webhook-id");
 
-    expect(deletedWebhook).toEqual(mockedWebhook);
+    const { secret: _, ...expectedWebhook } = mockedWebhook;
+    expect(deletedWebhook).toEqual(expectedWebhook);
+    expect(deletedWebhook).not.toHaveProperty("secret");
     expect(prisma.webhook.delete).toHaveBeenCalledWith({
       where: {
         id: "test-webhook-id",
@@ -146,7 +150,9 @@ describe("getWebhook", () => {
 
     const webhook = await getWebhook("test-webhook-id");
 
-    expect(webhook).toEqual(mockedWebhook);
+    const { secret: _, ...expectedWebhook } = mockedWebhook;
+    expect(webhook).toEqual(expectedWebhook);
+    expect(webhook).not.toHaveProperty("secret");
     expect(prisma.webhook.findUnique).toHaveBeenCalledWith({
       where: {
         id: "test-webhook-id",
@@ -213,7 +219,9 @@ describe("getWebhook", () => {
 
     const webhook = await getWebhook("test-webhook-id");
 
-    expect(webhook).toEqual(mockedWebhook);
+    const { secret: _, ...expectedWebhook } = mockedWebhook;
+    expect(webhook).toEqual(expectedWebhook);
+    expect(webhook).not.toHaveProperty("secret");
     expect(prisma.webhook.findUnique).toHaveBeenCalledWith({
       where: {
         id: "test-webhook-id",

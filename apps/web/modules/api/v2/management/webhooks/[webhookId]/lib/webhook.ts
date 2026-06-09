@@ -1,14 +1,15 @@
 import { z } from "zod";
 import { prisma } from "@formbricks/database";
-import { Prisma, Webhook } from "@formbricks/database/prisma";
+import { Prisma } from "@formbricks/database/prisma";
 import { PrismaErrorType } from "@formbricks/database/types/error";
+import { TWebhookOutput } from "@formbricks/database/zod/webhooks";
 import { Result, err, ok } from "@formbricks/types/error-handlers";
 import { InvalidInputError } from "@formbricks/types/errors";
 import { validateWebhookUrl } from "@/lib/utils/validate-webhook-url";
 import { ZWebhookUpdateSchema } from "@/modules/api/v2/management/webhooks/[webhookId]/types/webhooks";
 import { ApiErrorResponseV2 } from "@/modules/api/v2/types/api-error";
 
-export const getWebhook = async (webhookId: string) => {
+export const getWebhook = async (webhookId: string): Promise<Result<TWebhookOutput, ApiErrorResponseV2>> => {
   try {
     const webhook = await prisma.webhook.findUnique({
       where: {
@@ -23,7 +24,8 @@ export const getWebhook = async (webhookId: string) => {
       });
     }
 
-    return ok(webhook);
+    const { secret: _, ...rest } = webhook;
+    return ok(rest);
   } catch (error) {
     return err({
       type: "internal_server_error",
@@ -37,7 +39,7 @@ export const getWebhook = async (webhookId: string) => {
 export const updateWebhook = async (
   webhookId: string,
   webhookInput: z.infer<typeof ZWebhookUpdateSchema>
-): Promise<Result<Webhook, ApiErrorResponseV2>> => {
+): Promise<Result<TWebhookOutput, ApiErrorResponseV2>> => {
   if (webhookInput.url) {
     try {
       await validateWebhookUrl(webhookInput.url);
@@ -56,7 +58,7 @@ export const updateWebhook = async (
   }
 
   try {
-    const updatedWebhook = await prisma.webhook.update({
+    const { secret: _, ...updatedWebhook } = await prisma.webhook.update({
       where: {
         id: webhookId,
       },
@@ -85,9 +87,9 @@ export const updateWebhook = async (
   }
 };
 
-export const deleteWebhook = async (webhookId: string): Promise<Result<Webhook, ApiErrorResponseV2>> => {
+export const deleteWebhook = async (webhookId: string): Promise<Result<TWebhookOutput, ApiErrorResponseV2>> => {
   try {
-    const deletedWebhook = await prisma.webhook.delete({
+    const { secret: _, ...deletedWebhook } = await prisma.webhook.delete({
       where: {
         id: webhookId,
       },

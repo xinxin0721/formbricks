@@ -35,3 +35,11 @@ export const ZWebhook = z.object({
 ZWebhook.meta({
   id: "webhook",
 }).describe("A webhook");
+
+export const ZWebhookOutput = ZWebhook.omit({ secret: true });
+
+ZWebhookOutput.meta({
+  id: "webhookOutput",
+}).describe("A webhook (public output, secret omitted)");
+
+export type TWebhookOutput = z.infer<typeof ZWebhookOutput>;

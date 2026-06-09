@@ -82,6 +82,7 @@ test.describe("API Tests for Webhooks", () => {
       expect(response.ok()).toBe(true);
       const responseBody = await response.json();
       expect(responseBody.data.name).toEqual("New Webhook");
+      expect(responseBody.data).not.toHaveProperty("secret");
       createdWebhookId = responseBody.data.id;
     });
 
@@ -99,6 +100,7 @@ test.describe("API Tests for Webhooks", () => {
       const newlyCreated = responseBody.data.find((hook: any) => hook.id === createdWebhookId);
       expect(newlyCreated).toBeTruthy();
       expect(newlyCreated.name).toBe("New Webhook");
+      expect(newlyCreated).not.toHaveProperty("secret");
     });
 
     await test.step("Update Webhook by ID via API", async () => {
@@ -123,6 +125,7 @@ test.describe("API Tests for Webhooks", () => {
       const responseJson = await response.json();
       expect(responseJson.data.name).toBe("Updated Webhook");
       expect(responseJson.data.source).toBe("zapier");
+      expect(responseJson.data).not.toHaveProperty("secret");
     });
 
     await test.step("Delete Webhook via API", async () => {

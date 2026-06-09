@@ -1,15 +1,16 @@
 import { prisma } from "@formbricks/database";
-import { Prisma, Webhook } from "@formbricks/database/prisma";
+import { Prisma } from "@formbricks/database/prisma";
 import { PrismaErrorType } from "@formbricks/database/types/error";
+import { TWebhookOutput } from "@formbricks/database/zod/webhooks";
 import { ZId } from "@formbricks/types/common";
 import { DatabaseError, ResourceNotFoundError } from "@formbricks/types/errors";
 import { validateInputs } from "@/lib/utils/validate";
 
-export const deleteWebhook = async (id: string): Promise<Webhook> => {
+export const deleteWebhook = async (id: string): Promise<TWebhookOutput> => {
   validateInputs([id, ZId]);
 
   try {
-    let deletedWebhook = await prisma.webhook.delete({
+    const { secret: _, ...deletedWebhook } = await prisma.webhook.delete({
       where: {
         id,
       },
@@ -27,7 +28,7 @@ export const deleteWebhook = async (id: string): Promise<Webhook> => {
   }
 };
 
-export const getWebhook = async (id: string): Promise<Webhook | null> => {
+export const getWebhook = async (id: string): Promise<TWebhookOutput | null> => {
   validateInputs([id, ZId]);
 
   try {
@@ -36,7 +37,9 @@ export const getWebhook = async (id: string): Promise<Webhook | null> => {
         id,
       },
     });
-    return webhook;
+    if (!webhook) return null;
+    const { secret: _, ...rest } = webhook;
+    return rest;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       throw new DatabaseError(error.message);

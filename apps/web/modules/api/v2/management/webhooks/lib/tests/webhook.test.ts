@@ -28,12 +28,12 @@ describe("getWebhooks", () => {
     skip: 0,
   };
   const fakeWebhooks = [
-    { id: "w1", workspaceId, name: "Webhook One" },
-    { id: "w2", workspaceId, name: "Webhook Two" },
+    { id: "w1", workspaceId, name: "Webhook One", secret: "whsec_secret1" },
+    { id: "w2", workspaceId, name: "Webhook Two", secret: null },
   ];
   const count = fakeWebhooks.length;
 
-  test("returns ok response with webhooks and meta", async () => {
+  test("returns ok response with webhooks and meta, without secret", async () => {
     vi.mocked(prisma.$transaction).mockResolvedValueOnce([fakeWebhooks, count] as [
       typeof fakeWebhooks,
       number,
@@ -43,7 +43,13 @@ describe("getWebhooks", () => {
     expect(result.ok).toBe(true);
 
     if (result.ok) {
-      expect(result.data.data).toEqual(fakeWebhooks);
+      expect(result.data.data).toEqual([
+        { id: "w1", workspaceId, name: "Webhook One" },
+        { id: "w2", workspaceId, name: "Webhook Two" },
+      ]);
+      for (const webhook of result.data.data) {
+        expect(webhook).not.toHaveProperty("secret");
+      }
       expect(result.data.meta).toEqual({
         total: count,
         limit: params.limit,
@@ -84,10 +90,10 @@ describe("createWebhook", () => {
     surveyIds: inputWebhook.surveyIds,
     createdAt: new Date(),
     updatedAt: new Date(),
-    secret: null,
+    secret: "whsec_generated_secret",
   };
 
-  test("creates a webhook", async () => {
+  test("creates a webhook and does not return secret", async () => {
     vi.mocked(prisma.webhook.create).mockResolvedValueOnce(createdWebhook);
 
     const result = await createWebhook(inputWebhook);
@@ -95,7 +101,9 @@ describe("createWebhook", () => {
     expect(result.ok).toBe(true);
 
     if (result.ok) {
-      expect(result.data).toEqual(createdWebhook);
+      const { secret: _, ...expectedWebhook } = createdWebhook;
+      expect(result.data).toEqual(expectedWebhook);
+      expect(result.data).not.toHaveProperty("secret");
     }
   });
 

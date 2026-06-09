@@ -1,5 +1,6 @@
 import { prisma } from "@formbricks/database";
-import { Prisma, Webhook } from "@formbricks/database/prisma";
+import { Prisma } from "@formbricks/database/prisma";
+import { TWebhookOutput } from "@formbricks/database/zod/webhooks";
 import { Result, err, ok } from "@formbricks/types/error-handlers";
 import { InvalidInputError } from "@formbricks/types/errors";
 import { generateWebhookSecret } from "@/lib/crypto";
@@ -12,7 +13,7 @@ import { ApiResponseWithMeta } from "@/modules/api/v2/types/api-success";
 export const getWebhooks = async (
   workspaceIds: string[],
   params: TGetWebhooksFilter
-): Promise<Result<ApiResponseWithMeta<Webhook[]>, ApiErrorResponseV2>> => {
+): Promise<Result<ApiResponseWithMeta<TWebhookOutput[]>, ApiErrorResponseV2>> => {
   try {
     const query = getWebhooksQuery(workspaceIds, params);
 
@@ -33,7 +34,7 @@ export const getWebhooks = async (
     }
 
     return ok({
-      data: webhooks,
+      data: webhooks.map(({ secret: _, ...rest }) => rest),
       meta: {
         total: count,
         limit: params?.limit,
@@ -50,7 +51,7 @@ export const getWebhooks = async (
   }
 };
 
-export const createWebhook = async (webhook: TWebhookInput): Promise<Result<Webhook, ApiErrorResponseV2>> => {
+export const createWebhook = async (webhook: TWebhookInput): Promise<Result<TWebhookOutput, ApiErrorResponseV2>> => {
   const { workspaceId, name, url, source, triggers, surveyIds } = webhook;
 
   try {
@@ -85,7 +86,7 @@ export const createWebhook = async (webhook: TWebhookInput): Promise<Result<Webh
       secret,
     };
 
-    const createdWebhook = await prisma.webhook.create({
+    const { secret: _, ...createdWebhook } = await prisma.webhook.create({
       data: prismaData,
     });
 

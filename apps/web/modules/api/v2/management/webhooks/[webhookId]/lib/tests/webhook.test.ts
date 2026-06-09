@@ -25,15 +25,17 @@ vi.mock("@/lib/utils/validate-webhook-url", () => ({
 }));
 
 describe("getWebhook", () => {
-  test("returns ok if webhook is found", async () => {
-    vi.mocked(prisma.webhook.findUnique).mockResolvedValueOnce({ id: "123" } as Awaited<
-      ReturnType<typeof prisma.webhook.findUnique>
-    >);
+  test("returns ok without secret if webhook is found", async () => {
+    vi.mocked(prisma.webhook.findUnique).mockResolvedValueOnce({
+      id: "123",
+      secret: "whsec_test",
+    } as Awaited<ReturnType<typeof prisma.webhook.findUnique>>);
     const result = await getWebhook("123");
     expect(result.ok).toBe(true);
 
     if (result.ok) {
       expect(result.data).toEqual({ id: "123" });
+      expect(result.data).not.toHaveProperty("secret");
     }
   });
 
@@ -61,13 +63,15 @@ describe("getWebhook", () => {
 describe("updateWebhook", () => {
   const mockedWebhookUpdateReturn = { url: "https://example.com" } as z.infer<typeof ZWebhookUpdateSchema>;
 
-  test("returns ok on successful update", async () => {
+  test("returns ok without secret on successful update", async () => {
     vi.mocked(prisma.webhook.update).mockResolvedValueOnce(mockedPrismaWebhookUpdateReturn);
     const result = await updateWebhook("123", mockedWebhookUpdateReturn);
     expect(result.ok).toBe(true);
 
     if (result.ok) {
-      expect(result.data).toEqual(mockedPrismaWebhookUpdateReturn);
+      const { secret: _, ...expectedWebhook } = mockedPrismaWebhookUpdateReturn;
+      expect(result.data).toEqual(expectedWebhook);
+      expect(result.data).not.toHaveProperty("secret");
     }
   });
 
@@ -131,10 +135,14 @@ describe("updateWebhook", () => {
 });
 
 describe("deleteWebhook", () => {
-  test("returns ok on successful delete", async () => {
+  test("returns ok without secret on successful delete", async () => {
     vi.mocked(prisma.webhook.delete).mockResolvedValueOnce(mockedPrismaWebhookUpdateReturn);
     const result = await deleteWebhook("123");
     expect(result.ok).toBe(true);
+
+    if (result.ok) {
+      expect(result.data).not.toHaveProperty("secret");
+    }
   });
 
   test("returns not_found if record does not exist", async () => {

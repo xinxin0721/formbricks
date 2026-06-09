@@ -1,5 +1,6 @@
 import { prisma } from "@formbricks/database";
-import { Prisma, Webhook } from "@formbricks/database/prisma";
+import { Prisma } from "@formbricks/database/prisma";
+import { TWebhookOutput } from "@formbricks/database/zod/webhooks";
 import { ZId, ZOptionalNumber } from "@formbricks/types/common";
 import { DatabaseError, InvalidInputError } from "@formbricks/types/errors";
 import { TWebhookInput, ZWebhookInput } from "@/app/api/v1/webhooks/types/webhooks";
@@ -8,14 +9,14 @@ import { generateWebhookSecret } from "@/lib/crypto";
 import { validateInputs } from "@/lib/utils/validate";
 import { validateWebhookUrl } from "@/lib/utils/validate-webhook-url";
 
-export const createWebhook = async (webhookInput: TWebhookInput): Promise<Webhook> => {
+export const createWebhook = async (webhookInput: TWebhookInput): Promise<TWebhookOutput> => {
   validateInputs([webhookInput, ZWebhookInput]);
   await validateWebhookUrl(webhookInput.url);
 
   try {
     const secret = generateWebhookSecret();
 
-    const createdWebhook = await prisma.webhook.create({
+    const { secret: _, ...createdWebhook } = await prisma.webhook.create({
       data: {
         url: webhookInput.url,
         name: webhookInput.name,
@@ -43,7 +44,7 @@ export const createWebhook = async (webhookInput: TWebhookInput): Promise<Webhoo
   }
 };
 
-export const getWebhooks = async (workspaceIds: string[], page?: number): Promise<Webhook[]> => {
+export const getWebhooks = async (workspaceIds: string[], page?: number): Promise<TWebhookOutput[]> => {
   validateInputs([workspaceIds, ZId.array()], [page, ZOptionalNumber]);
 
   try {
@@ -54,7 +55,7 @@ export const getWebhooks = async (workspaceIds: string[], page?: number): Promis
       take: page ? ITEMS_PER_PAGE : undefined,
       skip: page ? ITEMS_PER_PAGE * (page - 1) : undefined,
     });
-    return webhooks;
+    return webhooks.map(({ secret: _, ...rest }) => rest);
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       throw new DatabaseError(error.message);

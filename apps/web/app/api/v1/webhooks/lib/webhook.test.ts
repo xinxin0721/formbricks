@@ -53,6 +53,7 @@ describe("createWebhook", () => {
       surveyIds: ["survey1", "survey2"],
       createdAt: new Date(),
       updatedAt: new Date(),
+      secret: "whsec_test_secret_1234567890",
     } as any;
 
     vi.mocked(prisma.webhook.create).mockResolvedValueOnce(createdWebhook);
@@ -73,7 +74,9 @@ describe("createWebhook", () => {
       },
     });
 
-    expect(result).toEqual(createdWebhook);
+    const { secret: _, ...expectedWebhook } = createdWebhook;
+    expect(result).toEqual(expectedWebhook);
+    expect(result).not.toHaveProperty("secret");
   });
 
   test("should call validateWebhookUrl with the provided URL", async () => {
