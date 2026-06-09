@@ -9,9 +9,10 @@ import { createFeedbackRecordsBatch } from "@/modules/hub";
 import { getResponses } from "../response/service";
 import { transformResponseToFeedbackRecords } from "./transform";
 
-const IMPORT_BATCH_SIZE = 50;
+export type { TImportResult, TImportRowError, TImportRowErrorReason } from "./import-types";
+export { MAX_ROW_ERRORS } from "./import-types";
 
-export type TImportResult = { successes: number; failures: number; skipped: number };
+const IMPORT_BATCH_SIZE = 50;
 
 const processBatch = async (
   responses: Awaited<ReturnType<typeof getResponses>>,

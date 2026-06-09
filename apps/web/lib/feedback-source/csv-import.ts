@@ -38,7 +38,11 @@ export const importCsvData = async (
     throw new InvalidInputError(formatMissingRequiredCsvFieldMappingsMessage());
   }
 
-  const { records, skipped: transformSkipped } = transformCsvRowsToFeedbackRecords(
+  const {
+    records,
+    skipped: transformSkipped,
+    rowErrors,
+  } = transformCsvRowsToFeedbackRecords(
     csvRows,
     feedbackSource.fieldMappings,
     feedbackSource.feedbackDirectoryId
@@ -63,5 +67,12 @@ export const importCsvData = async (
     }
   }
 
-  return { successes, failures, skipped };
+  const result: TImportResult = { successes, failures, skipped };
+
+  if (rowErrors.length > 0) {
+    result.rowErrors = rowErrors;
+    result.totalRowErrors = rowErrors.length;
+  }
+
+  return result;
 };

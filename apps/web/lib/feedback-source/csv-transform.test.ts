@@ -1,6 +1,11 @@
 import { describe, expect, test, vi } from "vitest";
 import { TFeedbackSourceFieldMapping } from "@formbricks/types/feedback-source";
-import { transformCsvRowToFeedbackRecord, transformCsvRowsToFeedbackRecords } from "./csv-transform";
+import {
+  diagnoseCsvRowError,
+  transformCsvRowToFeedbackRecord,
+  transformCsvRowsToFeedbackRecords,
+} from "./csv-transform";
+import { MAX_ROW_ERRORS } from "./import-types";
 
 const NOW = new Date("2026-02-25T10:00:00.000Z");
 const TENANT = "tenant-test";
@@ -324,10 +329,16 @@ describe("transformCsvRowsToFeedbackRecords", () => {
       makeMapping("timestamp", "collected_at"),
     ];
 
-    const { records, skipped } = transformCsvRowsToFeedbackRecords(rows, mappings, TENANT);
+    const { records, skipped, rowErrors } = transformCsvRowsToFeedbackRecords(rows, mappings, TENANT);
 
     expect(records).toHaveLength(2);
     expect(skipped).toBe(1);
+    expect(rowErrors).toHaveLength(1);
+    expect(rowErrors[0]).toEqual({
+      row: 3,
+      field: "field_id",
+      reason: "missing_field_id",
+    });
     expect(records[0].field_id).toBe("q1");
     expect(records[1].field_id).toBe("q2");
     expect(records[0].submission_id).toBe("resp-1");
@@ -335,9 +346,38 @@ describe("transformCsvRowsToFeedbackRecords", () => {
   });
 
   test("returns empty records for empty input", () => {
-    const { records, skipped } = transformCsvRowsToFeedbackRecords([], baseMappings, TENANT);
+    const { records, skipped, rowErrors } = transformCsvRowsToFeedbackRecords([], baseMappings, TENANT);
     expect(records).toHaveLength(0);
     expect(skipped).toBe(0);
+    expect(rowErrors).toHaveLength(0);
+  });
+
+  test("row numbering is 1-based and correct across mixed rows", () => {
+    const rows: Record<string, string>[] = [
+      { feedback_text: "Good", question: "q1", response_id: "resp-1", timestamp: "2026-01-15" },
+      { feedback_text: "No question field" },
+      { feedback_text: "OK", question: "q2", response_id: "resp-2", timestamp: "2026-01-16" },
+      { feedback_text: "Also bad" },
+      { feedback_text: "Fine", question: "q3", response_id: "resp-3", timestamp: "2026-01-17" },
+    ];
+
+    const { records, skipped, rowErrors } = transformCsvRowsToFeedbackRecords(rows, baseMappings, TENANT);
+
+    expect(records).toHaveLength(3);
+    expect(skipped).toBe(2);
+    expect(rowErrors).toHaveLength(2);
+    expect(rowErrors[0].row).toBe(2);
+    expect(rowErrors[1].row).toBe(4);
+  });
+
+  test("caps rowErrors at MAX_ROW_ERRORS", () => {
+    const badRow = { feedback_text: "No question field" };
+    const rows = Array.from({ length: MAX_ROW_ERRORS + 10 }, () => ({ ...badRow }));
+
+    const { skipped, rowErrors } = transformCsvRowsToFeedbackRecords(rows, baseMappings, TENANT);
+
+    expect(skipped).toBe(MAX_ROW_ERRORS + 10);
+    expect(rowErrors).toHaveLength(MAX_ROW_ERRORS);
   });
 });
 
@@ -484,5 +524,94 @@ describe("tenant_id defense-in-depth", () => {
     );
 
     expect(result!.tenant_id).toBe(TENANT);
+  });
+});
+
+describe("diagnoseCsvRowError", () => {
+  test("detects invalid field_type static value", () => {
+    const mappings: TFeedbackSourceFieldMapping[] = [
+      makeMapping("answer", "response_value"),
+      makeMapping("question", "field_id"),
+      makeMapping("response_id", "submission_id"),
+      makeMapping("", "source_type", "csv"),
+      makeMapping("", "field_type", "not_a_real_enum"),
+      makeMapping("timestamp", "collected_at"),
+    ];
+    const row = { answer: "x", question: "q1", response_id: "resp-1", timestamp: "2026-01-15" };
+
+    const result = diagnoseCsvRowError(row, mappings, TENANT);
+    expect(result).toEqual({ field: "field_type", reason: "invalid_field_type" });
+  });
+
+  test("detects missing field_type mapping", () => {
+    const mappings: TFeedbackSourceFieldMapping[] = [
+      makeMapping("answer", "response_value"),
+      makeMapping("question", "field_id"),
+      makeMapping("response_id", "submission_id"),
+      makeMapping("", "source_type", "csv"),
+      makeMapping("timestamp", "collected_at"),
+    ];
+    const row = { answer: "x", question: "q1", response_id: "resp-1", timestamp: "2026-01-15" };
+
+    const result = diagnoseCsvRowError(row, mappings, TENANT);
+    expect(result).toEqual({ field: "field_type", reason: "invalid_field_type" });
+  });
+
+  test("detects missing field_id", () => {
+    const mappings: TFeedbackSourceFieldMapping[] = [
+      makeMapping("feedback_text", "value_text"),
+      makeMapping("response_id", "submission_id"),
+      makeMapping("", "source_type", "csv"),
+      makeMapping("", "field_type", "text"),
+      makeMapping("timestamp", "collected_at"),
+    ];
+    const row = { feedback_text: "x", response_id: "resp-1", timestamp: "2026-01-15" };
+
+    const result = diagnoseCsvRowError(row, mappings, TENANT);
+    expect(result).toEqual({ field: "field_id", reason: "missing_field_id" });
+  });
+
+  test("detects missing submission_id", () => {
+    const mappings: TFeedbackSourceFieldMapping[] = [
+      makeMapping("feedback_text", "value_text"),
+      makeMapping("question", "field_id"),
+      makeMapping("", "source_type", "csv"),
+      makeMapping("", "field_type", "text"),
+      makeMapping("timestamp", "collected_at"),
+    ];
+    const row = { feedback_text: "x", question: "q1", timestamp: "2026-01-15" };
+
+    const result = diagnoseCsvRowError(row, mappings, TENANT);
+    expect(result).toEqual({ field: "submission_id", reason: "missing_submission_id" });
+  });
+
+  test("detects missing tenant_id", () => {
+    const mappings: TFeedbackSourceFieldMapping[] = [
+      makeMapping("feedback_text", "value_text"),
+      makeMapping("question", "field_id"),
+      makeMapping("response_id", "submission_id"),
+      makeMapping("", "source_type", "csv"),
+      makeMapping("", "field_type", "text"),
+      makeMapping("timestamp", "collected_at"),
+    ];
+    const row = { feedback_text: "x", question: "q1", response_id: "resp-1", timestamp: "2026-01-15" };
+
+    const result = diagnoseCsvRowError(row, mappings);
+    expect(result).toEqual({ field: "tenant_id", reason: "missing_tenant_id" });
+  });
+
+  test("detects missing submission_id when mapped column is empty", () => {
+    const mappings: TFeedbackSourceFieldMapping[] = [
+      makeMapping("feedback_text", "value_text"),
+      makeMapping("question", "field_id"),
+      makeMapping("order_id", "submission_id"),
+      makeMapping("", "source_type", "csv"),
+      makeMapping("", "field_type", "text"),
+      makeMapping("timestamp", "collected_at"),
+    ];
+    const row = { feedback_text: "x", question: "q1", order_id: "", timestamp: "2026-01-15" };
+
+    const result = diagnoseCsvRowError(row, mappings, TENANT);
+    expect(result).toEqual({ field: "submission_id", reason: "missing_submission_id" });
   });
 });

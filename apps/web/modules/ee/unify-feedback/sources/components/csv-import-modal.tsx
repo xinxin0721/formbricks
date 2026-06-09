@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import type { TFeedbackSourceFieldMapping } from "@formbricks/types/feedback-source";
 import { importCsvDataAction } from "@/lib/feedback-source/actions";
+import type { TImportResult } from "@/lib/feedback-source/import-types";
 import {
   formatCsvMissingMappedSourceColumns,
   getMissingCsvMappedSourceColumns,
@@ -26,6 +27,7 @@ import {
 } from "@/modules/ui/components/dialog";
 import { createFeedbackCSVDataSchema, getTranslatedFeedbackSourceError } from "../types";
 import { validateCsvFile } from "../utils";
+import { CsvImportErrorsAlert } from "./csv-import-errors-alert";
 
 interface CsvImportModalProps {
   open: boolean;
@@ -50,6 +52,7 @@ export function CsvImportModal({
   const [parsedData, setParsedData] = useState<Record<string, string>[]>([]);
   const [csvError, setCsvError] = useState("");
   const [isImporting, setIsImporting] = useState(false);
+  const [importResult, setImportResult] = useState<TImportResult | null>(null);
 
   const processCSVFile = (file: File) => {
     setCsvError("");
@@ -137,10 +140,15 @@ export function CsvImportModal({
           skipped: result.data.skipped,
         })
       );
-      setCsvFile(null);
-      setParsedData([]);
-      setRowCount(0);
-      onOpenChange(false);
+
+      if (result.data.rowErrors?.length) {
+        setImportResult(result.data);
+      } else {
+        setCsvFile(null);
+        setParsedData([]);
+        setRowCount(0);
+        onOpenChange(false);
+      }
     } else {
       toast.error(getTranslatedFeedbackSourceError(getFormattedErrorMessage(result), t));
     }
@@ -151,6 +159,7 @@ export function CsvImportModal({
     setParsedData([]);
     setRowCount(0);
     setCsvError("");
+    setImportResult(null);
   };
 
   return (
@@ -161,73 +170,101 @@ export function CsvImportModal({
           <DialogDescription>{t("workspace.unify.upload_csv_data_description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-3">
-          <p className="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
-            {t("workspace.unify.csv_import_duplicate_warning")}
-          </p>
+        {importResult ? (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-700">
+              {t("workspace.unify.csv_import_complete", {
+                successes: importResult.successes,
+                failures: importResult.failures,
+                skipped: importResult.skipped,
+              })}
+            </p>
+            <CsvImportErrorsAlert
+              rowErrors={importResult.rowErrors ?? []}
+              totalRowErrors={importResult.totalRowErrors}
+            />
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <p className="rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
+              {t("workspace.unify.csv_import_duplicate_warning")}
+            </p>
 
-          {csvError && (
-            <Alert variant="error" size="small">
-              {csvError}
-            </Alert>
-          )}
+            {csvError && (
+              <Alert variant="error" size="small">
+                {csvError}
+              </Alert>
+            )}
 
-          {csvFile ? (
-            <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-4 py-2">
-              <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-slate-800">{csvFile.name}</span>
-                <Badge text={`${rowCount} rows`} type="gray" size="tiny" />
+            {csvFile ? (
+              <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-4 py-2">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-medium text-slate-800">{csvFile.name}</span>
+                  <Badge text={`${rowCount} rows`} type="gray" size="tiny" />
+                </div>
+                <Button variant="secondary" size="sm" onClick={handleClear} disabled={isImporting}>
+                  {t("workspace.unify.change_file")}
+                </Button>
               </div>
-              <Button variant="secondary" size="sm" onClick={handleClear} disabled={isImporting}>
-                {t("workspace.unify.change_file")}
-              </Button>
-            </div>
-          ) : (
-            <div className="rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 p-6">
-              <label
-                htmlFor="csv-import-upload"
-                className="flex cursor-pointer flex-col items-center justify-center"
-                onDragOver={handleDragOver}
-                onDrop={handleDrop}>
-                <ArrowUpFromLineIcon className="size-8 text-slate-400" />
-                <p className="mt-2 text-sm text-slate-600">
-                  <span className="font-semibold">{t("workspace.unify.click_to_upload")}</span>{" "}
-                  {t("workspace.unify.or_drag_and_drop")}
-                </p>
-                <p className="mt-1 text-xs text-slate-400">{t("workspace.unify.csv_files_only")}</p>
-                <input
-                  type="file"
-                  id="csv-import-upload"
-                  accept=".csv"
-                  className="hidden"
-                  onChange={handleFileUpload}
-                />
-              </label>
-            </div>
-          )}
-        </div>
+            ) : (
+              <div className="rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 p-6">
+                <label
+                  htmlFor="csv-import-upload"
+                  className="flex cursor-pointer flex-col items-center justify-center"
+                  onDragOver={handleDragOver}
+                  onDrop={handleDrop}>
+                  <ArrowUpFromLineIcon className="size-8 text-slate-400" />
+                  <p className="mt-2 text-sm text-slate-600">
+                    <span className="font-semibold">{t("workspace.unify.click_to_upload")}</span>{" "}
+                    {t("workspace.unify.or_drag_and_drop")}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-400">{t("workspace.unify.csv_files_only")}</p>
+                  <input
+                    type="file"
+                    id="csv-import-upload"
+                    accept=".csv"
+                    className="hidden"
+                    onChange={handleFileUpload}
+                  />
+                </label>
+              </div>
+            )}
+          </div>
+        )}
 
         <DialogFooter>
-          {onOpenEditFeedbackSource && (
+          {importResult ? (
             <Button
-              variant="secondary"
               onClick={() => {
+                handleClear();
                 onOpenChange(false);
-                onOpenEditFeedbackSource();
               }}>
-              {t("workspace.unify.edit_csv_mapping")}
+              {t("workspace.unify.csv_import_done")}
             </Button>
+          ) : (
+            <>
+              {onOpenEditFeedbackSource && (
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    onOpenChange(false);
+                    onOpenEditFeedbackSource();
+                  }}>
+                  {t("workspace.unify.edit_csv_mapping")}
+                </Button>
+              )}
+              <Button onClick={handleImport} disabled={parsedData.length === 0 || isImporting}>
+                {isImporting ? (
+                  <>
+                    <Loader2Icon className="mr-2 size-4 animate-spin" />
+                    {t("workspace.unify.importing_data")}
+                  </>
+                ) : (
+                  t("workspace.unify.import_rows", { count: rowCount })
+                )}
+              </Button>
+            </>
           )}
-          <Button onClick={handleImport} disabled={parsedData.length === 0 || isImporting}>
-            {isImporting ? (
-              <>
-                <Loader2Icon className="mr-2 size-4 animate-spin" />
-                {t("workspace.unify.importing_data")}
-              </>
-            ) : (
-              t("workspace.unify.import_rows", { count: rowCount })
-            )}
-          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

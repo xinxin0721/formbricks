@@ -140,7 +140,15 @@ describe("importCsvData", () => {
   });
 
   test("returns zeros when all rows are skipped", async () => {
-    transformCsvRowsToFeedbackRecords.mockReturnValue({ records: [], skipped: 3 });
+    transformCsvRowsToFeedbackRecords.mockReturnValue({
+      records: [],
+      skipped: 3,
+      rowErrors: [
+        { row: 1, field: "field_type", reason: "invalid_field_type" },
+        { row: 2, field: "field_type", reason: "invalid_field_type" },
+        { row: 3, field: "field_type", reason: "invalid_field_type" },
+      ],
+    });
 
     const result = await importCsvData(makeFeedbackSource(), [
       matchingCsvRow,
@@ -148,7 +156,17 @@ describe("importCsvData", () => {
       { ...matchingCsvRow, response_id: "resp-3" },
     ]);
 
-    expect(result).toEqual({ successes: 0, failures: 0, skipped: 3 });
+    expect(result).toEqual({
+      successes: 0,
+      failures: 0,
+      skipped: 3,
+      rowErrors: [
+        { row: 1, field: "field_type", reason: "invalid_field_type" },
+        { row: 2, field: "field_type", reason: "invalid_field_type" },
+        { row: 3, field: "field_type", reason: "invalid_field_type" },
+      ],
+      totalRowErrors: 3,
+    });
     expect(createFeedbackRecordsBatch).not.toHaveBeenCalled();
   });
 
@@ -173,6 +191,7 @@ describe("importCsvData", () => {
         },
       ],
       skipped: 1,
+      rowErrors: [{ row: 3, field: "field_id", reason: "missing_field_id" }],
     });
 
     createFeedbackRecordsBatch.mockResolvedValue({
@@ -188,7 +207,13 @@ describe("importCsvData", () => {
       { ...matchingCsvRow, response_id: "resp-3" },
     ]);
 
-    expect(result).toEqual({ successes: 1, failures: 1, skipped: 1 });
+    expect(result).toEqual({
+      successes: 1,
+      failures: 1,
+      skipped: 1,
+      rowErrors: [{ row: 3, field: "field_id", reason: "missing_field_id" }],
+      totalRowErrors: 1,
+    });
   });
 
   test("treats Hub 409 conflicts as skipped (duplicate submission_id+field_id), not failed", async () => {
@@ -212,6 +237,7 @@ describe("importCsvData", () => {
         },
       ],
       skipped: 0,
+      rowErrors: [],
     });
 
     createFeedbackRecordsBatch.mockResolvedValue({
@@ -258,6 +284,7 @@ describe("importCsvData", () => {
         },
       ],
       skipped: 0,
+      rowErrors: [],
     });
 
     createFeedbackRecordsBatch.mockResolvedValue({
@@ -287,7 +314,7 @@ describe("importCsvData", () => {
       value_text: `row ${i}`,
     }));
 
-    transformCsvRowsToFeedbackRecords.mockReturnValue({ records, skipped: 0 });
+    transformCsvRowsToFeedbackRecords.mockReturnValue({ records, skipped: 0, rowErrors: [] });
     createFeedbackRecordsBatch.mockResolvedValue({
       results: [{ data: { id: "fb" }, error: null }],
     } as never);

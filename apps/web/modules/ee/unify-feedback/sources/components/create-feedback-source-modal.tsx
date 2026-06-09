@@ -16,6 +16,7 @@ import {
   importCsvDataAction,
   importHistoricalResponsesAction,
 } from "@/lib/feedback-source/actions";
+import type { TImportResult } from "@/lib/feedback-source/import-types";
 import { getFormattedErrorMessage } from "@/lib/utils/helper";
 import { Alert } from "@/modules/ui/components/alert";
 import { Button } from "@/modules/ui/components/button";
@@ -66,6 +67,7 @@ import {
   validateEnumMappings,
 } from "../utils";
 import { CsvFeedbackSourceUI } from "./csv-feedback-source-ui";
+import { CsvImportErrorsAlert } from "./csv-import-errors-alert";
 import { FeedbackSourceTypeSelector } from "./feedback-source-type-selector";
 import { FormbricksQuestionList } from "./formbricks-question-list";
 
@@ -125,7 +127,7 @@ const getSelectableQuestionIds = (survey: TUnifySurvey): string[] =>
     )
     .map((element) => element.id);
 
-type TImportState = "success" | "error" | "skipped";
+type TImportState = "success" | "success_with_errors" | "error" | "skipped";
 
 export const CreateFeedbackSourceModal = ({
   open,
@@ -167,6 +169,7 @@ export const CreateFeedbackSourceModal = ({
   const [responseCountBySurvey, setResponseCountBySurvey] = useState<Record<string, number | null>>({});
   const [isImporting, setIsImporting] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
+  const [csvImportResult, setCsvImportResult] = useState<TImportResult | null>(null);
   const [selectedDirectoryId, setSelectedDirectoryId] = useState<string | null>(directories[0]?.id ?? null);
   const userEditedFeedbackSourceNameRef = useRef(false);
 
@@ -255,6 +258,7 @@ export const CreateFeedbackSourceModal = ({
     userEditedFeedbackSourceNameRef.current = false;
     setIsImporting(false);
     setIsCreating(false);
+    setCsvImportResult(null);
     setSelectedDirectoryId(directories[0]?.id ?? null);
   };
 
@@ -348,7 +352,10 @@ export const CreateFeedbackSourceModal = ({
           skipped: importResult.data.skipped,
         })
       );
-      return "success";
+      if (importResult.data.rowErrors?.length) {
+        setCsvImportResult(importResult.data);
+      }
+      return importResult.data.rowErrors?.length ? "success_with_errors" : "success";
     } else {
       toast.error(getTranslatedFeedbackSourceError(getFormattedErrorMessage(importResult), t));
       return "error";
@@ -437,6 +444,11 @@ export const CreateFeedbackSourceModal = ({
     }
 
     setIsCreating(false);
+
+    if (importState === "success_with_errors") {
+      return;
+    }
+
     resetForm();
     onOpenChange(false);
   };
@@ -589,7 +601,23 @@ export const CreateFeedbackSourceModal = ({
               </FormProvider>
             )}
 
-            {currentStep === "mapping" && selectedType === "csv" && (
+            {currentStep === "mapping" && selectedType === "csv" && csvImportResult ? (
+              <div className="space-y-3">
+                <p className="text-sm text-slate-700">
+                  {t("workspace.unify.csv_import_complete", {
+                    successes: csvImportResult.successes,
+                    failures: csvImportResult.failures,
+                    skipped: csvImportResult.skipped,
+                  })}
+                </p>
+                <CsvImportErrorsAlert
+                  rowErrors={csvImportResult.rowErrors ?? []}
+                  totalRowErrors={csvImportResult.totalRowErrors}
+                />
+              </div>
+            ) : (
+              currentStep === "mapping" &&
+              selectedType === "csv" && (
               <div className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="feedbackSourceName">{t("workspace.unify.source_name")}</Label>
@@ -648,43 +676,55 @@ export const CreateFeedbackSourceModal = ({
                   </Alert>
                 )}
               </div>
-            )}
+            ))}
           </DialogBody>
 
           <DialogFooter>
-            {currentStep === "mapping" && (
-              <Button variant="outline" onClick={handleBack} disabled={isCreating || isImporting}>
-                {t("common.back")}
-              </Button>
-            )}
-            {currentStep === "selectType" ? (
+            {csvImportResult ? (
               <Button
-                onClick={handleNextStep}
-                disabled={!selectedType || (selectedType === "formbricks_survey" && surveys.length === 0)}>
-                {getNextStepButtonLabel(selectedType, t)}
+                onClick={() => {
+                  resetForm();
+                  onOpenChange(false);
+                }}>
+                {t("workspace.unify.csv_import_done")}
               </Button>
             ) : (
-              <Button
-                onClick={
-                  selectedType === "formbricks_survey"
-                    ? () => void formbricksForm.handleSubmit(handleCreateFormbricksFeedbackSource)()
-                    : handleCreateCsvFeedbackSource
-                }
-                disabled={
-                  isCreating ||
-                  isImporting ||
-                  !selectedDirectoryId ||
-                  (selectedType === "formbricks_survey"
-                    ? !isFeedbackSourceNameValid(formbricksValues.sourceName ?? "") ||
-                      !formbricksValues.surveyId ||
-                      !formbricksValues.selectedQuestionIds?.length
-                    : !isFeedbackSourceNameValid(csvFeedbackSourceName) ||
-                      !isCsvValid ||
-                      !areCsvRequiredFieldsMapped)
-                }>
-                {isCreating && <Loader2Icon className="mr-2 size-4 animate-spin" />}
-                {t("workspace.unify.setup_connection")}
-              </Button>
+              <>
+                {currentStep === "mapping" && (
+                  <Button variant="outline" onClick={handleBack} disabled={isCreating || isImporting}>
+                    {t("common.back")}
+                  </Button>
+                )}
+                {currentStep === "selectType" ? (
+                  <Button
+                    onClick={handleNextStep}
+                    disabled={!selectedType || (selectedType === "formbricks_survey" && surveys.length === 0)}>
+                    {getNextStepButtonLabel(selectedType, t)}
+                  </Button>
+                ) : (
+                  <Button
+                    onClick={
+                      selectedType === "formbricks_survey"
+                        ? () => void formbricksForm.handleSubmit(handleCreateFormbricksFeedbackSource)()
+                        : handleCreateCsvFeedbackSource
+                    }
+                    disabled={
+                      isCreating ||
+                      isImporting ||
+                      !selectedDirectoryId ||
+                      (selectedType === "formbricks_survey"
+                        ? !isFeedbackSourceNameValid(formbricksValues.sourceName ?? "") ||
+                          !formbricksValues.surveyId ||
+                          !formbricksValues.selectedQuestionIds?.length
+                        : !isFeedbackSourceNameValid(csvFeedbackSourceName) ||
+                          !isCsvValid ||
+                          !areCsvRequiredFieldsMapped)
+                    }>
+                    {isCreating && <Loader2Icon className="mr-2 size-4 animate-spin" />}
+                    {t("workspace.unify.setup_connection")}
+                  </Button>
+                )}
+              </>
             )}
           </DialogFooter>
         </DialogContent>

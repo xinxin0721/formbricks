@@ -5,6 +5,7 @@ import {
   ZHubFieldType,
 } from "@formbricks/types/feedback-source";
 import { FeedbackRecordCreateParams } from "@/modules/hub";
+import { MAX_ROW_ERRORS, TImportRowError, TImportRowErrorReason } from "./import-types";
 import { routeResponseValueTarget } from "./utils";
 
 const NUMERIC_FIELDS = new Set<THubTargetField>(["value_number"]);
@@ -84,6 +85,7 @@ const resolveFieldTypeForRow = (
  * Transform a single CSV row into a FeedbackRecord using field mappings.
  *
  * Returns null if field_id, field_type, tenant_id, or submission_id are missing.
+ * IMPORTANT: If you add or reorder a `return null` here, update diagnoseCsvRowError to match.
  */
 export const transformCsvRowToFeedbackRecord = (
   row: Record<string, string>,
@@ -146,25 +148,86 @@ export const transformCsvRowToFeedbackRecord = (
 };
 
 /**
+ * Diagnose WHY a CSV row was rejected by transformCsvRowToFeedbackRecord.
+ * Mirrors the rejection order of transformCsvRowToFeedbackRecord exactly.
+ * Only called on rows where transformCsvRowToFeedbackRecord returned null.
+ */
+export const diagnoseCsvRowError = (
+  row: Record<string, string>,
+  mappings: TFeedbackSourceFieldMapping[],
+  tenantId?: string
+): { field: string; reason: TImportRowErrorReason } => {
+  const safeMappings = mappings.filter(
+    (m) => m.targetFieldId !== "tenant_id" && m.targetFieldId !== "source_type"
+  );
+
+  const fieldType = resolveFieldTypeForRow(row, safeMappings);
+  if (!fieldType) {
+    return { field: "field_type", reason: "invalid_field_type" };
+  }
+
+  const hasResponseValueMapping = safeMappings.some((m) => m.targetFieldId === "response_value");
+  if (hasResponseValueMapping) {
+    try {
+      routeResponseValueTarget(fieldType);
+    } catch {
+      return { field: "response_value", reason: "invalid_response_value_routing" };
+    }
+  }
+
+  const record: Record<string, unknown> = {};
+  record.source_type = "csv";
+  for (const mapping of safeMappings) {
+    let effectiveTargetFieldId: THubTargetField;
+    if (mapping.targetFieldId === "response_value") {
+      effectiveTargetFieldId = routeResponseValueTarget(fieldType);
+    } else {
+      effectiveTargetFieldId = mapping.targetFieldId;
+    }
+    const value = resolveValue(row, mapping, effectiveTargetFieldId);
+    if (value !== undefined) {
+      record[effectiveTargetFieldId] = value;
+    }
+  }
+
+  if (!record.field_id) return { field: "field_id", reason: "missing_field_id" };
+  if (!record.field_type) return { field: "field_type", reason: "missing_field_type" };
+
+  if (tenantId && !record.tenant_id) {
+    record.tenant_id = tenantId;
+  }
+  if (!record.tenant_id) return { field: "tenant_id", reason: "missing_tenant_id" };
+  if (!record.submission_id) return { field: "submission_id", reason: "missing_submission_id" };
+
+  return { field: "unknown", reason: "missing_field_id" };
+};
+
+/**
  * Transform multiple CSV rows into FeedbackRecords.
- * Returns the successfully transformed records and a count of skipped rows.
+ * Returns the successfully transformed records, a count of skipped rows,
+ * and detailed error info for skipped rows (capped at MAX_ROW_ERRORS).
  */
 export const transformCsvRowsToFeedbackRecords = (
   rows: Record<string, string>[],
   mappings: TFeedbackSourceFieldMapping[],
   tenantId?: string
-): { records: FeedbackRecordCreateParams[]; skipped: number } => {
+): { records: FeedbackRecordCreateParams[]; skipped: number; rowErrors: TImportRowError[] } => {
   const records: FeedbackRecordCreateParams[] = [];
+  const rowErrors: TImportRowError[] = [];
   let skipped = 0;
 
-  for (const row of rows) {
-    const record = transformCsvRowToFeedbackRecord(row, mappings, tenantId);
+  for (let i = 0; i < rows.length; i++) {
+    const record = transformCsvRowToFeedbackRecord(rows[i], mappings, tenantId);
     if (record) {
       records.push(record);
     } else {
       skipped++;
+      if (rowErrors.length < MAX_ROW_ERRORS) {
+        const { field, reason } = diagnoseCsvRowError(rows[i], mappings, tenantId);
+        rowErrors.push({ row: i + 1, field, reason });
+      }
     }
   }
 
-  return { records, skipped };
+  return { records, skipped, rowErrors };
 };
