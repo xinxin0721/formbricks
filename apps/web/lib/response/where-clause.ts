@@ -3,7 +3,7 @@ import { Prisma } from "@formbricks/database/prisma";
 import { TResponseFilterCriteria } from "@formbricks/types/responses";
 import { TSurvey } from "@formbricks/types/surveys/types";
 import { getElementsFromBlocks } from "@/modules/survey/lib/client-utils";
-import { generateAllPermutationsOfSubsets } from "./utils";
+import { generateAllPermutationsOfSubsets, getAllLabelsForChoice } from "./utils";
 
 const createFilterTags = (tags: TResponseFilterCriteria["tags"]) => {
   if (!tags) return [];
@@ -321,14 +321,35 @@ export const buildWhereClause = (survey: TSurvey, filterCriteria?: TResponseFilt
             },
           });
           break;
-        case "includesAll":
-          data.push({
-            data: {
-              path: [key],
-              array_contains: val.value,
-            },
-          });
+        case "includesAll": {
+          if (
+            element &&
+            (element.type === "multipleChoiceMulti" ||
+              element.type === "multipleChoiceSingle" ||
+              element.type === "ranking")
+          ) {
+            // For choice-based elements, expand each label to all its language variants
+            // so responses in any language are matched correctly
+            data.push({
+              AND: val.value.map((value) => {
+                const allLabels = getAllLabelsForChoice(value, element.choices);
+                return {
+                  OR: allLabels.map((label) => ({
+                    data: { path: [key], array_contains: [label] },
+                  })),
+                };
+              }),
+            });
+          } else {
+            data.push({
+              data: {
+                path: [key],
+                array_contains: val.value,
+              },
+            });
+          }
           break;
+        }
         case "includesOne": {
           const values = new Set(val.value.map((v) => v.toString()));
           const otherChoice =
@@ -377,22 +398,30 @@ export const buildWhereClause = (survey: TSurvey, filterCriteria?: TResponseFilt
             }
           } else {
             data.push({
-              OR: val.value.map((value: string | number) => ({
-                OR: [
-                  {
-                    data: {
-                      path: [key],
-                      array_contains: [value],
-                    },
-                  },
-                  {
-                    data: {
-                      path: [key],
-                      equals: value,
-                    },
-                  },
-                ],
-              })),
+              OR: val.value.map((value: string | number) => {
+                // For choice-based elements, expand the label to all language variants
+                if (
+                  element &&
+                  typeof value === "string" &&
+                  (element.type === "multipleChoiceMulti" ||
+                    element.type === "multipleChoiceSingle" ||
+                    element.type === "ranking")
+                ) {
+                  const allLabels = getAllLabelsForChoice(value, element.choices);
+                  return {
+                    OR: allLabels.flatMap((label) => [
+                      { data: { path: [key], array_contains: [label] } },
+                      { data: { path: [key], equals: label } },
+                    ]),
+                  };
+                }
+                return {
+                  OR: [
+                    { data: { path: [key], array_contains: [value] } },
+                    { data: { path: [key], equals: value } },
+                  ],
+                };
+              }),
             });
           }
 

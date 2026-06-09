@@ -8,7 +8,9 @@ import {
   extracMetadataKeys,
   extractChoiceIdsFromResponse,
   extractSurveyDetails,
+  findChoiceIdByLabel,
   generateAllPermutationsOfSubsets,
+  getAllLabelsForChoice,
   getResponseContactAttributes,
   getResponseHiddenFields,
   getResponseMeta,
@@ -1096,5 +1098,134 @@ describe("extractChoiceIdsFromResponse", () => {
 
       expect(result).toEqual(["choice-1"]);
     });
+  });
+});
+
+describe("getAllLabelsForChoice", () => {
+  const choices = [
+    { id: "c1", label: { default: "Option A", zh: "选项A", de: "Option A" } },
+    { id: "c2", label: { default: "Option B", zh: "选项B" } },
+  ];
+
+  test("should return all unique labels for a matching choice", () => {
+    const result = getAllLabelsForChoice("Option A", choices);
+    expect(result).toEqual(expect.arrayContaining(["Option A", "选项A"]));
+    // "Option A" appears in both default and de, but should be deduplicated
+    expect(result).toHaveLength(2);
+  });
+
+  test("should return [defaultLabel] when no choice matches", () => {
+    expect(getAllLabelsForChoice("Nonexistent", choices)).toEqual(["Nonexistent"]);
+  });
+
+  test("should handle single-language choice", () => {
+    const singleLangChoices = [{ id: "c1", label: { default: "Only" } }];
+    expect(getAllLabelsForChoice("Only", singleLangChoices)).toEqual(["Only"]);
+  });
+});
+
+describe("findChoiceIdByLabel", () => {
+  const choices = [
+    { id: "c1", label: { default: "Option A", zh: "选项A" } },
+    { id: "c2", label: { default: "Option B", zh: "选项B" } },
+    { id: "other", label: { default: "Other" } },
+  ];
+
+  test("should find choice by preferred language label", () => {
+    expect(findChoiceIdByLabel("选项A", choices, "zh")).toBe("c1");
+  });
+
+  test("should find choice by default language label", () => {
+    expect(findChoiceIdByLabel("Option B", choices, "default")).toBe("c2");
+  });
+
+  test("should fall back to any language when preferred language mismatches", () => {
+    expect(findChoiceIdByLabel("选项B", choices, "default")).toBe("c2");
+  });
+
+  test("should return 'other' when no choice matches", () => {
+    expect(findChoiceIdByLabel("Unknown", choices)).toBe("other");
+  });
+});
+
+describe("buildWhereClause – multilingual choice filters", () => {
+  const i18nChoiceSurvey: Partial<TSurvey> = {
+    id: "s-i18n",
+    name: "I18n Survey",
+    blocks: [
+      {
+        id: "block1",
+        name: "Block 1",
+        elements: [
+          {
+            id: "qMC",
+            type: TSurveyElementTypeEnum.MultipleChoiceMulti,
+            headline: { default: "Pick many" },
+            required: false,
+            choices: [
+              { id: "c1", label: { default: "Apple", zh: "苹果" } },
+              { id: "c2", label: { default: "Banana", zh: "香蕉" } },
+              { id: "c3", label: { default: "Cherry", zh: "樱桃" } },
+            ],
+            shuffleOption: "none",
+            isDraft: false,
+          },
+          {
+            id: "qSC",
+            type: TSurveyElementTypeEnum.MultipleChoiceSingle,
+            headline: { default: "Pick one" },
+            required: false,
+            choices: [
+              { id: "s1", label: { default: "Red", zh: "红色" } },
+              { id: "s2", label: { default: "Blue", zh: "蓝色" } },
+            ],
+            shuffleOption: "none",
+            isDraft: false,
+          },
+        ],
+      },
+    ],
+    questions: [],
+    type: "app",
+    hiddenFields: { enabled: false, fieldIds: [] },
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    workspaceId: "e-i18n",
+    createdBy: "u-i18n",
+    status: "inProgress",
+  };
+
+  test("includesOne should expand to all language labels for multipleChoice", () => {
+    const result = buildWhereClause(i18nChoiceSurvey as TSurvey, {
+      data: { qMC: { op: "includesOne", value: ["Apple"] } },
+    });
+
+    const json = JSON.stringify(result);
+    // Should match both the default label and the Chinese label
+    expect(json).toContain('"Apple"');
+    expect(json).toContain('"苹果"');
+  });
+
+  test("includesAll should expand to all language labels for multipleChoice", () => {
+    const result = buildWhereClause(i18nChoiceSurvey as TSurvey, {
+      data: { qMC: { op: "includesAll", value: ["Apple", "Banana"] } },
+    });
+
+    const json = JSON.stringify(result);
+    // Should match both default and Chinese labels for both choices
+    expect(json).toContain('"Apple"');
+    expect(json).toContain('"苹果"');
+    expect(json).toContain('"Banana"');
+    expect(json).toContain('"香蕉"');
+  });
+
+  test("includesOne for single choice should expand labels", () => {
+    const result = buildWhereClause(i18nChoiceSurvey as TSurvey, {
+      data: { qSC: { op: "includesOne", value: ["Red"] } },
+    });
+
+    const json = JSON.stringify(result);
+    expect(json).toContain('"Red"');
+    expect(json).toContain('"红色"');
   });
 });

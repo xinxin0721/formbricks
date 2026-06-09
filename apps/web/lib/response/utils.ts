@@ -9,6 +9,7 @@ import {
 } from "@formbricks/types/responses";
 import {
   TSurveyElement,
+  TSurveyElementChoice,
   TSurveyMultipleChoiceElement,
   TSurveyPictureSelectionElement,
   TSurveyRankingElement,
@@ -22,6 +23,36 @@ import { processResponseData } from "../responses";
 import { getTodaysDateTimeFormatted } from "../time";
 import { getFormattedDateTimeString } from "../utils/datetime";
 import { sanitizeString } from "../utils/strings";
+
+/**
+ * Given a default-language label, find the matching choice and return all its language labels (deduplicated).
+ * Falls back to returning [defaultLabel] when no choice matches.
+ */
+export const getAllLabelsForChoice = (
+  defaultLabel: string,
+  choices: TSurveyElementChoice[]
+): string[] => {
+  const choice = choices.find((c) => c.label.default === defaultLabel);
+  if (!choice) return [defaultLabel];
+  return [...new Set(Object.values(choice.label))];
+};
+
+/**
+ * Find a choice by label text (any language) and return its id.
+ * Tries the preferred language first, then falls back to all languages.
+ * Returns "other" when no choice matches.
+ */
+export const findChoiceIdByLabel = (
+  label: string,
+  choices: TSurveyElementChoice[],
+  preferredLanguage: string = "default"
+): string => {
+  const match = choices.find((c) => {
+    if (c.label[preferredLanguage] === label) return true;
+    return Object.values(c.label).includes(label);
+  });
+  return match?.id ?? "other";
+};
 
 /**
  * Extracts choice IDs from response values for multiple choice elements
@@ -64,30 +95,15 @@ export const extractChoiceIdsFromResponse = (
 
   const defaultLanguage = language ?? "default";
 
-  // Helper function to find choice by label - eliminates duplication
-  const findChoiceByLabel = (choiceLabel: string): string | null => {
-    const targetChoice = element.choices.find((c) => {
-      // Try exact language match first
-      if (c.label[defaultLanguage] === choiceLabel) {
-        return true;
-      }
-      // Fall back to checking all language values
-      return Object.values(c.label).includes(choiceLabel);
-    });
-    return targetChoice?.id || "other";
-  };
-
   if (Array.isArray(responseValue)) {
     // Multiple choice case - response is an array of selected choice labels
     // Filter out empty string sentinel used as "other" marker in multipleChoiceMulti
     return responseValue
       .filter((v) => v !== "")
-      .map(findChoiceByLabel)
-      .filter((choiceId): choiceId is string => choiceId !== null);
+      .map((label) => findChoiceIdByLabel(label, element.choices, defaultLanguage));
   } else if (typeof responseValue === "string") {
     // Single choice case - response is a single choice label
-    const choiceId = findChoiceByLabel(responseValue);
-    return choiceId ? [choiceId] : [];
+    return [findChoiceIdByLabel(responseValue, element.choices, defaultLanguage)];
   }
 
   return [];
@@ -101,7 +117,7 @@ export const getChoiceIdByValue = (
     return element.choices.find((choice) => choice.imageUrl === value)?.id ?? "other";
   }
 
-  return element.choices.find((choice) => choice.label.default === value)?.id ?? "other";
+  return findChoiceIdByLabel(value, element.choices);
 };
 
 export const calculateTtcTotal = (ttc: TResponseTtc) => {
