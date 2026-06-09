@@ -1,3 +1,4 @@
+import { stripWebhookSecret } from "@formbricks/database/zod/webhooks";
 import { DatabaseError, InvalidInputError } from "@formbricks/types/errors";
 import { resolveBodyIds } from "@/app/api/v1/management/lib/workspace-resolver";
 import { createWebhook, getWebhooks } from "@/app/api/v1/webhooks/lib/webhook";
@@ -20,7 +21,7 @@ export const GET = withV1ApiWrapper({
       ];
       const webhooks = await getWebhooks(workspaceIds);
       return {
-        response: responses.successResponse(webhooks),
+        response: responses.successResponse(webhooks.map(stripWebhookSecret)),
       };
     } catch (error) {
       if (error instanceof DatabaseError) {
@@ -90,7 +91,7 @@ export const POST = withV1ApiWrapper({
       }
 
       return {
-        response: responses.successResponse(webhook),
+        response: responses.successResponse(stripWebhookSecret(webhook)),
       };
     } catch (error) {
       if (error instanceof InvalidInputError) {

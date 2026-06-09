@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
+import { stripWebhookSecret } from "@formbricks/database/zod/webhooks";
 import { authenticatedApiClient } from "@/modules/api/v2/auth/authenticated-api-client";
 import { responses } from "@/modules/api/v2/lib/response";
 import { handleApiError } from "@/modules/api/v2/lib/utils";
@@ -46,7 +47,7 @@ export const GET = async (request: NextRequest, props: { params: Promise<{ webho
         });
       }
 
-      return responses.successResponse(webhook);
+      return responses.successResponse({ data: stripWebhookSecret(webhook.data) });
     },
   });
 
@@ -126,7 +127,7 @@ export const PUT = async (request: NextRequest, props: { params: Promise<{ webho
         auditLog.newObject = updatedWebhook.data;
       }
 
-      return responses.successResponse(updatedWebhook);
+      return responses.successResponse({ data: stripWebhookSecret(updatedWebhook.data) });
     },
     action: "updated",
     targetType: "webhook",
@@ -183,7 +184,7 @@ export const DELETE = async (request: NextRequest, props: { params: Promise<{ we
         auditLog.oldObject = webhook.data;
       }
 
-      return responses.successResponse(deletedWebhook);
+      return responses.successResponse({ data: stripWebhookSecret(deletedWebhook.data) });
     },
     action: "deleted",
     targetType: "webhook",

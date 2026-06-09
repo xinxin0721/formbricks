@@ -35,3 +35,16 @@ export const ZWebhook = z.object({
 ZWebhook.meta({
   id: "webhook",
 }).describe("A webhook");
+
+// Public-facing response schema — secret is an internal signing key and must
+// never be exposed through the management API.
+export const ZWebhookResponse = ZWebhook.omit({ secret: true });
+
+export type TWebhookResponse = z.infer<typeof ZWebhookResponse>;
+
+export const stripWebhookSecret = <T extends { secret?: string | null }>(
+  webhook: T
+): Omit<T, "secret"> => {
+  const { secret: _secret, ...rest } = webhook;
+  return rest;
+};

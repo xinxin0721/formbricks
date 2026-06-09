@@ -1,3 +1,4 @@
+import { stripWebhookSecret } from "@formbricks/database/zod/webhooks";
 import { logger } from "@formbricks/logger";
 import { deleteWebhook, getWebhook } from "@/app/api/v1/webhooks/[webhookId]/lib/webhook";
 import { responses } from "@/app/lib/api/response";
@@ -24,7 +25,7 @@ export const GET = withV1ApiWrapper({
       };
     }
     return {
-      response: responses.successResponse(webhook),
+      response: responses.successResponse(stripWebhookSecret(webhook)),
     };
   },
 });
@@ -66,7 +67,7 @@ export const DELETE = withV1ApiWrapper({
     try {
       const deletedWebhook = await deleteWebhook(params.webhookId);
       return {
-        response: responses.successResponse(deletedWebhook),
+        response: responses.successResponse(stripWebhookSecret(deletedWebhook)),
       };
     } catch (e) {
       if (auditLog) {
