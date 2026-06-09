@@ -264,30 +264,26 @@ const reconcileTransition = async (
 };
 
 export const normalizeSurveyScheduling = ({
-  currentStatus,
   closeOn,
   publishOn,
   status,
 }: {
-  currentStatus?: TSurvey["status"] | null;
   closeOn: Date | null;
   publishOn: Date | null;
   status: TSurvey["status"];
 }): Pick<TSurvey, "closeOn" | "publishOn"> => {
   let normalizedCloseOn = normalizeDateOnlySelectionToSurveySchedulingDateTime(closeOn);
   let normalizedPublishOn = normalizeDateOnlySelectionToSurveySchedulingDateTime(publishOn);
-  const isManualStatusChange =
-    currentStatus === undefined || currentStatus === null || currentStatus !== status;
 
-  if (isManualStatusChange && status === "inProgress") {
+  if (status === "inProgress") {
     normalizedPublishOn = null;
   }
 
-  if (isManualStatusChange && status === "paused" && normalizedPublishOn === null) {
+  if (status === "paused" && normalizedPublishOn === null) {
     normalizedCloseOn = null;
   }
 
-  if (isManualStatusChange && status === "completed") {
+  if (status === "completed") {
     normalizedCloseOn = null;
     normalizedPublishOn = null;
   }
@@ -307,9 +303,13 @@ export const normalizeSurveyScheduling = ({
 };
 
 export const isSurveySchedulingDue = (
-  survey: Pick<TSurvey, "closeOn" | "publishOn">,
+  survey: Pick<TSurvey, "closeOn" | "publishOn" | "status">,
   now: Date = new Date()
-): boolean => isDateDue(survey.publishOn, now) || isDateDue(survey.closeOn, now);
+): boolean => {
+  if (survey.status === "paused" && isDateDue(survey.publishOn, now)) return true;
+  if (survey.status === "inProgress" && isDateDue(survey.closeOn, now)) return true;
+  return false;
+};
 
 export const reconcileDueSurveySchedules = async ({
   logContext = {},

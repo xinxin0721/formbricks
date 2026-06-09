@@ -517,7 +517,6 @@ export const updateSurveyInternal = async (
     }
 
     const normalizedScheduling = normalizeSurveyScheduling({
-      currentStatus: currentSurvey.status,
       closeOn: surveyData.closeOn,
       publishOn: surveyData.publishOn,
       status: updatedSurvey.status,
