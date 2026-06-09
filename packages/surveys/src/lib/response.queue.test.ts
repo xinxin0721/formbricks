@@ -10,6 +10,7 @@ import { SurveyState } from "./survey-state";
 beforeAll(() => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "log").mockImplementation(() => {});
+  vi.spyOn(console, "info").mockImplementation(() => {});
 });
 afterAll(() => {
   vi.restoreAllMocks();
@@ -645,5 +646,50 @@ describe("ResponseQueue", () => {
     expect(result).toEqual({ success: true, syncedCount: 1 });
     expect(removePendingResponse).toHaveBeenCalledWith(10);
     expect(removePendingResponse).toHaveBeenCalledWith(11);
+  });
+
+  test("processQueue discards 409 response without triggering error UI", async () => {
+    const { removePendingResponse } = await import("./offline-storage");
+    const finishedUpdate = { ...responseUpdate, finished: true };
+    queue.queue.push(finishedUpdate);
+
+    vi.spyOn(queue, "sendResponse").mockResolvedValue(
+      err({ code: "bad_request", message: "already completed", status: 409 })
+    );
+
+    const result = await queue.processQueue();
+    expect(result.success).toBe(true);
+    expect(queue.queue.length).toBe(0);
+    expect(config.onResponseSendingFailed).not.toHaveBeenCalled();
+    expect(config.onResponseSendingFinished).toHaveBeenCalled();
+    expect(queue["isRequestInProgress"]).toBe(false);
+  });
+
+  test("processQueue discards 409 and cleans up IndexedDB entry", async () => {
+    const { removePendingResponse } = await import("./offline-storage");
+    queue.queue.push(responseUpdate);
+    // Simulate an IndexedDB id being tracked for this entry
+    queue["pendingDbIds"].set(responseUpdate, 42);
+
+    vi.spyOn(queue, "sendResponse").mockResolvedValue(
+      err({ code: "bad_request", message: "already completed", status: 409 })
+    );
+
+    await queue.processQueue();
+    expect(removePendingResponse).toHaveBeenCalledWith(42);
+    expect(queue["pendingDbIds"].has(responseUpdate)).toBe(false);
+  });
+
+  test("sendResponseWithRetry does not retry on 409 Conflict", async () => {
+    queue.queue.push(responseUpdate);
+    const sendSpy = vi.spyOn(queue, "sendResponse").mockResolvedValue(
+      err({ code: "bad_request", message: "already completed", status: 409 })
+    );
+
+    const result = await queue["sendResponseWithRetry"](responseUpdate);
+    expect(sendSpy).toHaveBeenCalledTimes(1); // no retry, only one call
+    expect(result.success).toBe(false);
+    expect(result.discarded).toBe(true);
+    expect(queue.queue.length).toBe(0);
   });
 });

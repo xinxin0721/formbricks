@@ -180,6 +180,24 @@ export class ResponseQueue {
 
       this.handleSuccessfulResponse(responseUpdate, result.quotaFullResponse);
       return { success: true };
+    } else if (result.discarded) {
+      // Response was already consumed by the server (e.g., 409 for single-use link).
+      // The entry was already removed from the in-memory queue by sendResponseWithRetry.
+      // Clean up IndexedDB and continue processing the queue.
+      const dbId = this.pendingDbIds.get(responseUpdate);
+      if (dbId !== undefined) {
+        void removePendingResponse(dbId);
+        this.pendingDbIds.delete(responseUpdate);
+      }
+
+      this.isRequestInProgress = false;
+
+      if (responseUpdate.finished) {
+        this.config.onResponseSendingFinished?.();
+      }
+
+      this.processQueue();
+      return { success: true };
     } else {
       // If offline persistence is enabled and we're now offline, don't treat it as a failure
       if (this.config.persistOffline && typeof navigator !== "undefined" && !navigator.onLine) {
@@ -297,6 +315,7 @@ export class ResponseQueue {
 
   private async sendResponseWithRetry(responseUpdate: TResponseUpdate): Promise<{
     success: boolean;
+    discarded?: boolean;
     quotaFullResponse?: TQuotaFullResponse;
     isRecaptchaError?: boolean;
   }> {
@@ -318,6 +337,14 @@ export class ResponseQueue {
         }
 
         return { success: true, quotaFullResponse: quotaFullResponse ?? undefined };
+      }
+
+      // 409 Conflict — the single-use link response was already consumed by the server.
+      // This is a terminal state; retrying will never succeed, so discard the entry.
+      if (res.error?.status === 409) {
+        console.info("Formbricks: Response already submitted (409 Conflict) — discarding from queue");
+        this.queue.shift();
+        return { success: false, discarded: true };
       }
 
       if (this.isRecaptchaError(res.error)) {
