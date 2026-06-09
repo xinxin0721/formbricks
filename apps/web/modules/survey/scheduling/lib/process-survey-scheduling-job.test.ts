@@ -203,6 +203,25 @@ describe("processSurveySchedulingJob", () => {
     expect(mockQueueAuditEventWithoutRequest).toHaveBeenCalledTimes(2);
   });
 
+  test("retry after successful transition does not queue duplicate audit events", async () => {
+    prisma.survey.findMany
+      .mockResolvedValueOnce([
+        createCandidate({
+          closeOn: null,
+          publishOn: new Date("2026-04-16T22:00:00.000Z"),
+          status: "paused",
+        }),
+      ] as never)
+      .mockResolvedValueOnce([] as never);
+    // The transition was already applied by a previous attempt — zero rows matched.
+    prisma.survey.updateMany.mockResolvedValueOnce({ count: 0 } as never);
+
+    await expect(processSurveySchedulingJob({ scope: "global" }, baseContext)).resolves.toBeUndefined();
+
+    expect(prisma.survey.updateMany).toHaveBeenCalledTimes(1);
+    expect(mockQueueAuditEventWithoutRequest).not.toHaveBeenCalled();
+  });
+
   test("throws when a transition update fails so BullMQ can retry", async () => {
     const updateError = new Error("database offline");
     prisma.survey.findMany

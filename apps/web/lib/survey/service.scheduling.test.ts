@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/__mocks__/database";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { ValidationError } from "@formbricks/types/errors";
 import { getActionClasses } from "@/lib/actionClass/service";
 import { getOrganizationByWorkspaceId } from "@/lib/organization/service";
 import {
@@ -333,47 +332,129 @@ describe("survey service scheduling", () => {
     expect(mockQueueAuditEventWithoutRequest).toHaveBeenCalledTimes(1);
   });
 
-  test("same-day publish and close is rejected", async () => {
+  test("same-day publish and close is allowed via update", async () => {
     const sameDaySelection = new Date(Date.UTC(2026, 3, 17, 12, 0, 0));
+    const normalizedSameDay = new Date("2026-04-16T22:00:00.000Z");
 
+    prisma.survey.findUnique
+      .mockResolvedValueOnce({
+        ...mockSurveyOutput,
+        closeOn: null,
+        publishOn: null,
+        status: "paused",
+      } as never)
+      .mockResolvedValueOnce({
+        ...mockSurveyOutput,
+        closeOn: null,
+        publishOn: null,
+        status: "completed",
+      } as never);
+    prisma.survey.update.mockResolvedValueOnce({
+      ...mockSurveyOutput,
+      closeOn: normalizedSameDay,
+      publishOn: normalizedSameDay,
+      status: "paused",
+    } as never);
+    prisma.survey.findMany
+      .mockResolvedValueOnce([
+        createSchedulingCandidate({
+          closeOn: normalizedSameDay,
+          publishOn: normalizedSameDay,
+          status: "paused",
+        }),
+      ] as never)
+      .mockResolvedValueOnce([
+        createSchedulingCandidate({
+          closeOn: normalizedSameDay,
+          publishOn: null,
+          status: "inProgress",
+        }),
+      ] as never)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never);
+    prisma.survey.updateMany
+      .mockResolvedValueOnce({ count: 1 } as never)
+      .mockResolvedValueOnce({ count: 1 } as never);
+
+    const updatedSurvey = await updateSurveyInternal(
+      {
+        ...updateSurveyInput,
+        closeOn: sameDaySelection,
+        publishOn: sameDaySelection,
+        status: "paused",
+      },
+      true
+    );
+
+    expect(updatedSurvey.status).toBe("completed");
+    expect(prisma.survey.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          closeOn: normalizedSameDay,
+          publishOn: normalizedSameDay,
+        }),
+      })
+    );
+    expect(mockQueueAuditEventWithoutRequest).toHaveBeenCalledTimes(2);
+  });
+
+  test("creating a survey with the same publish and close date is allowed", async () => {
+    const sameDaySelection = new Date(Date.UTC(2026, 3, 17, 12, 0, 0));
+    const normalizedSameDay = new Date("2026-04-16T22:00:00.000Z");
+
+    prisma.survey.create.mockResolvedValueOnce({
+      ...mockSurveyOutput,
+      closeOn: normalizedSameDay,
+      publishOn: normalizedSameDay,
+      status: "paused",
+      type: "link",
+    } as never);
+    prisma.survey.findMany
+      .mockResolvedValueOnce([
+        createSchedulingCandidate({
+          closeOn: normalizedSameDay,
+          publishOn: normalizedSameDay,
+          status: "paused",
+        }),
+      ] as never)
+      .mockResolvedValueOnce([
+        createSchedulingCandidate({
+          closeOn: normalizedSameDay,
+          publishOn: null,
+          status: "inProgress",
+        }),
+      ] as never)
+      .mockResolvedValueOnce([] as never)
+      .mockResolvedValueOnce([] as never);
+    prisma.survey.updateMany
+      .mockResolvedValueOnce({ count: 1 } as never)
+      .mockResolvedValueOnce({ count: 1 } as never);
     prisma.survey.findUnique.mockResolvedValueOnce({
       ...mockSurveyOutput,
       closeOn: null,
       publishOn: null,
-      status: "paused",
+      status: "completed",
+      type: "link",
     } as never);
 
-    await expect(
-      updateSurveyInternal(
-        {
-          ...updateSurveyInput,
-          closeOn: sameDaySelection,
-          publishOn: sameDaySelection,
-          status: "paused",
-        },
-        true
-      )
-    ).rejects.toThrow(ValidationError);
+    const createdSurvey = await createSurvey(updateSurveyInput.workspaceId, {
+      ...createSurveyInput,
+      closeOn: sameDaySelection,
+      name: "Scheduled survey",
+      publishOn: sameDaySelection,
+      status: "paused",
+      type: "link",
+    });
 
-    expect(prisma.survey.update).not.toHaveBeenCalled();
-    expect(mockQueueAuditEventWithoutRequest).not.toHaveBeenCalled();
-  });
-
-  test("creating a survey with the same publish and close date is rejected", async () => {
-    const sameDaySelection = new Date(Date.UTC(2026, 3, 17, 12, 0, 0));
-
-    await expect(
-      createSurvey(updateSurveyInput.workspaceId, {
-        ...createSurveyInput,
-        closeOn: sameDaySelection,
-        name: "Scheduled survey",
-        publishOn: sameDaySelection,
-        status: "paused",
-        type: "link",
+    expect(createdSurvey.status).toBe("completed");
+    expect(prisma.survey.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          closeOn: normalizedSameDay,
+          publishOn: normalizedSameDay,
+        }),
       })
-    ).rejects.toThrow(ValidationError);
-
-    expect(prisma.survey.create).not.toHaveBeenCalled();
-    expect(mockQueueAuditEventWithoutRequest).not.toHaveBeenCalled();
+    );
+    expect(mockQueueAuditEventWithoutRequest).toHaveBeenCalledTimes(2);
   });
 });

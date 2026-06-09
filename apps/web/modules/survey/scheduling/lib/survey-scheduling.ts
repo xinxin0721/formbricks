@@ -223,6 +223,8 @@ const applyTransition = async (
     throw error;
   }
 
+  // Only queue the audit event when the transition actually occurred.
+  // This keeps retries idempotent: a re-run that matches zero rows produces no duplicate audit entries.
   await queueTransitionAudit(candidate, transition, logContext);
 
   return true;
@@ -295,7 +297,7 @@ export const normalizeSurveyScheduling = ({
   if (
     normalizedPublishOn !== null &&
     normalizedCloseOn !== null &&
-    normalizedCloseOn.getTime() <= normalizedPublishOn.getTime()
+    normalizedCloseOn.getTime() < normalizedPublishOn.getTime()
   ) {
     throw new ValidationError("Close date must be after publish date");
   }
@@ -307,9 +309,22 @@ export const normalizeSurveyScheduling = ({
 };
 
 export const isSurveySchedulingDue = (
-  survey: Pick<TSurvey, "closeOn" | "publishOn">,
+  survey: Pick<TSurvey, "closeOn" | "publishOn" | "status">,
   now: Date = new Date()
-): boolean => isDateDue(survey.publishOn, now) || isDateDue(survey.closeOn, now);
+): boolean => {
+  // Only check dates that can produce a valid transition for the current status.
+  // This avoids unnecessary reconciliation writes for surveys whose status cannot change.
+  if (survey.status === "paused") {
+    return isDateDue(survey.publishOn, now);
+  }
+
+  if (survey.status === "inProgress") {
+    return isDateDue(survey.closeOn, now);
+  }
+
+  // draft and completed surveys have no automated transitions.
+  return false;
+};
 
 export const reconcileDueSurveySchedules = async ({
   logContext = {},
