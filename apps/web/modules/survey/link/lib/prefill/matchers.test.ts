@@ -48,6 +48,31 @@ describe("matchOptionByIdOrLabel", () => {
     const result = matchOptionByIdOrLabel(specialChoices, "Option (1)", "en");
     expect(result).toEqual(specialChoices[0]);
   });
+
+  test("falls back to default language label", () => {
+    const multiLangChoices = [
+      { id: "c1", label: { default: "Apple", de: "Apfel" } },
+      { id: "c2", label: { default: "Banana", de: "Banane" } },
+    ];
+    const result = matchOptionByIdOrLabel(multiLangChoices, "Apple", "de");
+    expect(result).toEqual(multiLangChoices[0]);
+  });
+
+  test("prefers current language label over default", () => {
+    const conflictChoices = [
+      { id: "c1", label: { default: "Apple", de: "Apfel" } },
+      { id: "c2", label: { default: "Pear", de: "Apple" } },
+    ];
+    // "Apple" matches c2's de label first, not c1's default
+    const result = matchOptionByIdOrLabel(conflictChoices, "Apple", "de");
+    expect(result).toEqual(conflictChoices[1]);
+  });
+
+  test("does not fall back when languageCode is default", () => {
+    const defaultChoices = [{ id: "c1", label: { default: "Apple" } }];
+    const result = matchOptionByIdOrLabel(defaultChoices, "Apple", "default");
+    expect(result).toEqual(defaultChoices[0]);
+  });
 });
 
 describe("matchMultipleOptionsByIdOrLabel", () => {

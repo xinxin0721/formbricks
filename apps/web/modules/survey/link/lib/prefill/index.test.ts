@@ -115,6 +115,17 @@ describe("prefill integration tests", () => {
             ],
             allowMulti: true,
           },
+          {
+            id: "q12",
+            type: TSurveyElementTypeEnum.MultipleChoiceSingle,
+            headline: { default: "Multi-lang Question", de: "Mehrsprachige Frage" },
+            required: false,
+            choices: [
+              { id: "ml1", label: { default: "Apple", de: "Apfel" } },
+              { id: "ml2", label: { default: "Banana", de: "Banane" } },
+            ],
+            shuffleOption: "none",
+          },
         ],
       },
     ],
@@ -209,7 +220,7 @@ describe("prefill integration tests", () => {
     const searchParams = new URLSearchParams();
     searchParams.set("q5", "Option 6,Custom answer");
     const result = getPrefillValue(mockSurvey, searchParams, "default");
-    expect(result).toEqual({ q5: ["Option 6", "Custom answer"] });
+    expect(result).toEqual({ q5: ["Option 6", "", "Custom answer"] });
   });
 
   test("validates NPS questions", () => {
@@ -307,5 +318,49 @@ describe("prefill integration tests", () => {
     searchParams.set("q4", "Option 4,Option 5,");
     const result = getPrefillValue(mockSurvey, searchParams, "default");
     expect(result).toEqual({ q4: ["Option 4", "Option 5"] });
+  });
+
+  test("handles PictureSelection with choice ID", () => {
+    const searchParams = new URLSearchParams();
+    searchParams.set("q10", "p1");
+    const result = getPrefillValue(mockSurvey, searchParams, "default");
+    expect(result).toEqual({ q10: ["p1"] });
+  });
+
+  test("handles multi PictureSelection with choice IDs", () => {
+    const searchParams = new URLSearchParams();
+    searchParams.set("q11", "p3,p4");
+    const result = getPrefillValue(mockSurvey, searchParams, "default");
+    expect(result).toEqual({ q11: ["p3", "p4"] });
+  });
+
+  test("handles PictureSelection with mixed IDs and indices", () => {
+    const searchParams = new URLSearchParams();
+    searchParams.set("q11", "p3,2");
+    const result = getPrefillValue(mockSurvey, searchParams, "default");
+    expect(result).toEqual({ q11: ["p3", "p4"] });
+  });
+
+  test("invalidates PictureSelection with non-existent choice ID", () => {
+    const searchParams = new URLSearchParams();
+    searchParams.set("q10", "nonexistent");
+    const result = getPrefillValue(mockSurvey, searchParams, "default");
+    expect(result).toBeUndefined();
+  });
+
+  test("matches by default language label when current language differs", () => {
+    const searchParams = new URLSearchParams();
+    searchParams.set("q12", "Apple");
+    const result = getPrefillValue(mockSurvey, searchParams, "de");
+    // URL uses default label "Apple", current language is "de"
+    // matcher falls back to default, transformer returns "de" label "Apfel"
+    expect(result).toEqual({ q12: "Apfel" });
+  });
+
+  test("prefers current language label over default", () => {
+    const searchParams = new URLSearchParams();
+    searchParams.set("q12", "Apfel");
+    const result = getPrefillValue(mockSurvey, searchParams, "de");
+    expect(result).toEqual({ q12: "Apfel" });
   });
 });

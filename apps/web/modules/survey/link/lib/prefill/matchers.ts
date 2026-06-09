@@ -20,6 +20,12 @@ export const matchOptionByIdOrLabel = (
   const matchByLabel = choices.find((choice) => choice.label[languageCode] === value);
   if (matchByLabel) return matchByLabel;
 
+  // Step 3: Fall back to default language label (when current language differs)
+  if (languageCode !== "default") {
+    const matchByDefault = choices.find((choice) => choice.label["default"] === value);
+    if (matchByDefault) return matchByDefault;
+  }
+
   return null;
 };
 
@@ -40,3 +46,11 @@ export const matchMultipleOptionsByIdOrLabel = (
   values
     .map((value) => matchOptionByIdOrLabel(choices, value, languageCode))
     .filter((match) => match !== null);
+
+/**
+ * Get localized label with default language fallback
+ * Mirrors the fallback logic in surveys package's getLocalizedValue
+ */
+export const getChoiceLabel = (label: Record<string, string>, languageCode: string): string => {
+  return label[languageCode] || label["default"] || "";
+};

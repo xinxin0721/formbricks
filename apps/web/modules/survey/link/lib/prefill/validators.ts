@@ -8,7 +8,7 @@ import {
   TSurveyPictureSelectionElement,
   TSurveyRatingElement,
 } from "@formbricks/types/surveys/elements";
-import { matchOptionByIdOrLabel } from "./matchers";
+import { getChoiceLabel, matchOptionByIdOrLabel } from "./matchers";
 import { parseCommaSeparated, parseNumber } from "./parsers";
 import { TValidationResult } from "./types";
 
@@ -71,7 +71,7 @@ export const validateMultipleChoiceMulti = (
   }
 
   const hasOther = element.choices.at(-1)?.id === "other";
-  const lastChoiceLabel = hasOther ? element.choices.at(-1)?.label?.[language] : undefined;
+  const lastChoiceLabel = hasOther ? getChoiceLabel(element.choices.at(-1)!.label, language) : undefined;
 
   const answerChoices = parseCommaSeparated(answer);
 
@@ -88,7 +88,7 @@ export const validateMultipleChoiceMulti = (
     const matchedChoice = matchOptionByIdOrLabel(element.choices, ans, language);
 
     if (matchedChoice) {
-      const label = matchedChoice.label[language];
+      const label = getChoiceLabel(matchedChoice.label, language);
       if (label) {
         matched.push(label);
       }
@@ -167,8 +167,16 @@ export const validatePictureSelection = (
   const answerChoices = parseCommaSeparated(answer);
   const selectedIds: string[] = [];
 
-  // Validate all indices and collect selected IDs
+  // Validate all values and collect selected IDs
   for (const ans of answerChoices) {
+    // Path 1: match by choice ID
+    const matchById = element.choices.find((c) => c.id === ans);
+    if (matchById) {
+      selectedIds.push(matchById.id);
+      continue;
+    }
+
+    // Path 2: fall back to 1-based index (backward compatible)
     const num = parseNumber(ans);
     if (num === null || num < 1 || num > element.choices.length) {
       return invalid(TSurveyElementTypeEnum.PictureSelection);

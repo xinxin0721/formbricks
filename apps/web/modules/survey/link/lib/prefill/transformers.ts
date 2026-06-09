@@ -1,4 +1,5 @@
 import { TSurveyElementTypeEnum } from "@formbricks/types/surveys/elements";
+import { getChoiceLabel } from "./matchers";
 import { parseNumber } from "./parsers";
 import {
   TValidationResult,
@@ -22,7 +23,7 @@ export const transformMultipleChoiceSingle = (
 
   // If we have a matched choice, return its label
   if (matchedChoice) {
-    return matchedChoice.label[language] || answer;
+    return getChoiceLabel(matchedChoice.label, language) || answer;
   }
 
   // If no matched choice (null), it's an "other" value - return original
@@ -36,7 +37,7 @@ export const transformMultipleChoiceMulti = (validationResult: TValidationResult
 
   // Return matched choices + joined "other" values as single string
   if (others.length > 0) {
-    return [...matched, others.join(",")];
+    return [...matched, "", others.join(",")];
   }
 
   return matched;

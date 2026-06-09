@@ -22,6 +22,47 @@ import { getFirstErrorMessage, validateBlockResponses } from "@/lib/validation/e
 
 const AUTO_PROGRESS_SUBMIT_DELAY_MS = 350;
 
+/**
+ * Check if a prefilled value represents an "other" (free-text) answer
+ * that needs user confirmation before auto-submitting.
+ */
+const isOtherPrefilledValue = (
+  element: TSurveyElement,
+  prefilledValue: unknown,
+  languageCode: string
+): boolean => {
+  if (
+    element.type === TSurveyElementTypeEnum.MultipleChoiceSingle &&
+    typeof prefilledValue === "string"
+  ) {
+    const hasOther = element.choices.some((c) => c.id === "other");
+    if (!hasOther) return false;
+    return !element.choices.some(
+      (c) =>
+        c.id === prefilledValue ||
+        getLocalizedValue(c.label, languageCode) === prefilledValue
+    );
+  }
+
+  if (
+    element.type === TSurveyElementTypeEnum.MultipleChoiceMulti &&
+    Array.isArray(prefilledValue)
+  ) {
+    const hasOther = element.choices.some((c) => c.id === "other");
+    if (!hasOther) return false;
+    return prefilledValue.some((v: string) => {
+      if (v === "") return true;
+      return !element.choices.some(
+        (c) =>
+          c.id === v ||
+          getLocalizedValue(c.label, languageCode) === v
+      );
+    });
+  }
+
+  return false;
+};
+
 interface BlockConditionalProps {
   block: TSurveyBlock;
   value: TResponseData;
@@ -160,9 +201,12 @@ export function BlockConditional({
 
         // If skipPrefilled and ALL elements are prefilled, auto-submit
         if (skipPrefilled) {
-          const allElementsPrefilled = block.elements.every(
-            (element) => prefilledResponseData[element.id] !== undefined
-          );
+          const allElementsPrefilled = block.elements.every((element) => {
+            const pv = prefilledResponseData[element.id];
+            if (pv === undefined) return false;
+            if (isOtherPrefilledValue(element, pv, languageCode)) return false;
+            return true;
+          });
 
           if (allElementsPrefilled) {
             const prefilledTtc: TResponseTtc = {};
