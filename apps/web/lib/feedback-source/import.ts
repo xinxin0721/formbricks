@@ -11,7 +11,31 @@ import { transformResponseToFeedbackRecords } from "./transform";
 
 const IMPORT_BATCH_SIZE = 50;
 
-export type TImportResult = { successes: number; failures: number; skipped: number };
+export const TImportRowErrorReason = {
+  FIELD_TYPE_MISSING: "field_type_missing",
+  FIELD_TYPE_INVALID: "field_type_invalid",
+  FIELD_ID_MISSING: "field_id_missing",
+  SUBMISSION_ID_MISSING: "submission_id_missing",
+  RESPONSE_VALUE_ROUTE_FAILED: "response_value_route_failed",
+  TYPE_CONVERSION_FAILED: "type_conversion_failed",
+  HUB_REJECTED: "hub_rejected",
+} as const;
+
+export type TImportRowErrorReason = (typeof TImportRowErrorReason)[keyof typeof TImportRowErrorReason];
+
+export interface TImportRowError {
+  rowIndex: number;
+  field: string;
+  reason: TImportRowErrorReason;
+  message?: string;
+}
+
+export type TImportResult = {
+  successes: number;
+  failures: number;
+  skipped: number;
+  errors?: TImportRowError[];
+};
 
 const processBatch = async (
   responses: Awaited<ReturnType<typeof getResponses>>,

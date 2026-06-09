@@ -1,6 +1,10 @@
 import { describe, expect, test, vi } from "vitest";
 import { TFeedbackSourceFieldMapping } from "@formbricks/types/feedback-source";
-import { transformCsvRowToFeedbackRecord, transformCsvRowsToFeedbackRecords } from "./csv-transform";
+import {
+  transformCsvRowToFeedbackRecord,
+  transformCsvRowsToFeedbackRecords,
+  transformCsvRowsToFeedbackRecordsWithErrors,
+} from "./csv-transform";
 
 const NOW = new Date("2026-02-25T10:00:00.000Z");
 const TENANT = "tenant-test";
@@ -484,5 +488,149 @@ describe("tenant_id defense-in-depth", () => {
     );
 
     expect(result!.tenant_id).toBe(TENANT);
+  });
+});
+
+describe("transformCsvRowsToFeedbackRecordsWithErrors", () => {
+  test("returns errors for rows with missing field_type", () => {
+    const rows: Record<string, string>[] = [
+      { feedback_text: "Good", question: "q1", response_id: "resp-1", timestamp: "2026-01-15" },
+      { feedback_text: "Bad", question: "q2", response_id: "resp-2", timestamp: "2026-01-16" },
+    ];
+
+    const mappings: TFeedbackSourceFieldMapping[] = [
+      makeMapping("feedback_text", "value_text"),
+      makeMapping("question", "field_id"),
+      makeMapping("response_id", "submission_id"),
+      makeMapping("", "source_type", "csv"),
+      makeMapping("timestamp", "collected_at"),
+    ];
+
+    const { records, skipped, errors } = transformCsvRowsToFeedbackRecordsWithErrors(rows, mappings, TENANT);
+
+    expect(records).toHaveLength(0);
+    expect(skipped).toBe(2);
+    expect(errors).toHaveLength(2);
+    expect(errors[0].reason).toBe("field_type_missing");
+    expect(errors[0].rowIndex).toBe(0);
+    expect(errors[0].field).toBe("field_type");
+    expect(errors[1].rowIndex).toBe(1);
+  });
+
+  test("returns errors for rows with invalid field_type", () => {
+    const rows: Record<string, string>[] = [
+      { feedback_text: "Good", question: "q1", response_id: "resp-1", timestamp: "2026-01-15" },
+    ];
+
+    const mappings: TFeedbackSourceFieldMapping[] = [
+      makeMapping("feedback_text", "value_text"),
+      makeMapping("question", "field_id"),
+      makeMapping("response_id", "submission_id"),
+      makeMapping("", "source_type", "csv"),
+      makeMapping("", "field_type", "invalid_type"),
+      makeMapping("timestamp", "collected_at"),
+    ];
+
+    const { records, skipped, errors } = transformCsvRowsToFeedbackRecordsWithErrors(rows, mappings, TENANT);
+
+    expect(records).toHaveLength(0);
+    expect(skipped).toBe(1);
+    expect(errors).toHaveLength(1);
+    expect(errors[0].reason).toBe("field_type_invalid");
+    expect(errors[0].message).toContain("invalid_type");
+  });
+
+  test("returns errors for rows with missing submission_id", () => {
+    const rows: Record<string, string>[] = [
+      { feedback_text: "Good", question: "q1", timestamp: "2026-01-15" },
+    ];
+
+    const mappings: TFeedbackSourceFieldMapping[] = [
+      makeMapping("feedback_text", "value_text"),
+      makeMapping("question", "field_id"),
+      makeMapping("", "source_type", "csv"),
+      makeMapping("", "field_type", "text"),
+      makeMapping("timestamp", "collected_at"),
+    ];
+
+    const { records, skipped, errors } = transformCsvRowsToFeedbackRecordsWithErrors(rows, mappings, TENANT);
+
+    expect(records).toHaveLength(0);
+    expect(skipped).toBe(1);
+    expect(errors).toHaveLength(1);
+    expect(errors[0].reason).toBe("submission_id_missing");
+    expect(errors[0].field).toBe("submission_id");
+  });
+
+  test("returns errors for type conversion failures", () => {
+    const rows: Record<string, string>[] = [
+      {
+        feedback_text: "Good",
+        question: "q1",
+        response_id: "resp-1",
+        rating: "not-a-number",
+        timestamp: "2026-01-15",
+      },
+    ];
+
+    const mappings: TFeedbackSourceFieldMapping[] = [
+      makeMapping("feedback_text", "value_text"),
+      makeMapping("question", "field_id"),
+      makeMapping("response_id", "submission_id"),
+      makeMapping("", "source_type", "csv"),
+      makeMapping("", "field_type", "text"),
+      makeMapping("rating", "value_number"),
+      makeMapping("timestamp", "collected_at"),
+    ];
+
+    const { records, errors } = transformCsvRowsToFeedbackRecordsWithErrors(rows, mappings, TENANT);
+
+    expect(records).toHaveLength(1);
+    expect(errors).toHaveLength(1);
+    expect(errors[0].reason).toBe("type_conversion_failed");
+    expect(errors[0].field).toBe("value_number");
+    expect(errors[0].message).toContain("not-a-number");
+  });
+
+  test("includes _rowIndex on successful records", () => {
+    const rows: Record<string, string>[] = [
+      { feedback_text: "Good", question: "q1", response_id: "resp-1", timestamp: "2026-01-15" },
+      { feedback_text: "Bad", question: "q2", response_id: "resp-2", timestamp: "2026-01-16" },
+    ];
+
+    const mappings: TFeedbackSourceFieldMapping[] = [
+      makeMapping("feedback_text", "value_text"),
+      makeMapping("question", "field_id"),
+      makeMapping("response_id", "submission_id"),
+      makeMapping("", "source_type", "csv"),
+      makeMapping("", "field_type", "text"),
+      makeMapping("timestamp", "collected_at"),
+    ];
+
+    const { records } = transformCsvRowsToFeedbackRecordsWithErrors(rows, mappings, TENANT);
+
+    expect(records).toHaveLength(2);
+    expect(records[0]._rowIndex).toBe(0);
+    expect(records[1]._rowIndex).toBe(1);
+  });
+
+  test("returns multiple errors for a single row", () => {
+    const rows: Record<string, string>[] = [
+      { feedback_text: "Good" }, // Missing field_type, field_id, submission_id
+    ];
+
+    const mappings: TFeedbackSourceFieldMapping[] = [
+      makeMapping("feedback_text", "value_text"),
+      makeMapping("", "source_type", "csv"),
+    ];
+
+    const { records, skipped, errors } = transformCsvRowsToFeedbackRecordsWithErrors(rows, mappings, TENANT);
+
+    expect(records).toHaveLength(0);
+    expect(skipped).toBe(1);
+    expect(errors.length).toBeGreaterThanOrEqual(3);
+    expect(errors.some((e) => e.reason === "field_type_missing")).toBe(true);
+    expect(errors.some((e) => e.reason === "field_id_missing")).toBe(true);
+    expect(errors.some((e) => e.reason === "submission_id_missing")).toBe(true);
   });
 });

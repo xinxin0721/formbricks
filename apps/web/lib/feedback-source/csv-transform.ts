@@ -5,6 +5,7 @@ import {
   ZHubFieldType,
 } from "@formbricks/types/feedback-source";
 import { FeedbackRecordCreateParams } from "@/modules/hub";
+import { TImportRowError, TImportRowErrorReason } from "./import";
 import { routeResponseValueTarget } from "./utils";
 
 const NUMERIC_FIELDS = new Set<THubTargetField>(["value_number"]);
@@ -64,6 +65,38 @@ const resolveValue = (
   if (rawValue === undefined || rawValue === null) return undefined;
 
   return coerceValue(rawValue, effectiveTargetFieldId);
+};
+
+interface ResolveResult {
+  value: string | number | boolean | undefined;
+  coercionFailed: boolean;
+  rawValue?: string;
+}
+
+const resolveValueWithDetail = (
+  row: Record<string, string>,
+  mapping: TFeedbackSourceFieldMapping,
+  effectiveTargetFieldId: THubTargetField
+): ResolveResult => {
+  if (mapping.staticValue) {
+    if (mapping.staticValue === "$now" && TIMESTAMP_FIELDS.has(effectiveTargetFieldId)) {
+      return { value: new Date().toISOString(), coercionFailed: false };
+    }
+    const value = coerceValue(mapping.staticValue, effectiveTargetFieldId);
+    const trimmed = mapping.staticValue.trim();
+    const coercionFailed = trimmed !== "" && value === undefined;
+    return { value, coercionFailed, rawValue: coercionFailed ? mapping.staticValue : undefined };
+  }
+
+  const rawValue = row[mapping.sourceFieldId];
+  if (rawValue === undefined || rawValue === null) {
+    return { value: undefined, coercionFailed: false };
+  }
+
+  const value = coerceValue(rawValue, effectiveTargetFieldId);
+  const trimmed = rawValue.trim();
+  const coercionFailed = trimmed !== "" && value === undefined;
+  return { value, coercionFailed, rawValue: coercionFailed ? rawValue : undefined };
 };
 
 const resolveFieldTypeForRow = (
@@ -167,4 +200,161 @@ export const transformCsvRowsToFeedbackRecords = (
   }
 
   return { records, skipped };
+};
+
+interface TransformResult {
+  record: (FeedbackRecordCreateParams & { _rowIndex?: number }) | null;
+  errors: TImportRowError[];
+}
+
+const transformCsvRowWithErrors = (
+  row: Record<string, string>,
+  mappings: TFeedbackSourceFieldMapping[],
+  tenantId: string | undefined,
+  rowIndex: number
+): TransformResult => {
+  const errors: TImportRowError[] = [];
+  const record: Record<string, string | number | boolean | Record<string, unknown> | undefined> = {};
+
+  const safeMappings = mappings.filter(
+    (m) => m.targetFieldId !== "tenant_id" && m.targetFieldId !== "source_type"
+  );
+  record.source_type = "csv";
+
+  // Resolve field_type
+  const fieldTypeMapping = safeMappings.find((m) => m.targetFieldId === "field_type");
+  const fieldTypeRaw = fieldTypeMapping?.staticValue ?? row[fieldTypeMapping?.sourceFieldId ?? ""];
+  let fieldType: THubFieldType | null = null;
+
+  if (!fieldTypeMapping || !fieldTypeRaw) {
+    errors.push({ rowIndex, field: "field_type", reason: TImportRowErrorReason.FIELD_TYPE_MISSING });
+  } else {
+    const parsed = ZHubFieldType.safeParse(fieldTypeRaw.trim());
+    if (!parsed.success) {
+      errors.push({
+        rowIndex,
+        field: "field_type",
+        reason: TImportRowErrorReason.FIELD_TYPE_INVALID,
+        message: `Invalid value: "${fieldTypeRaw}"`,
+      });
+    } else {
+      fieldType = parsed.data;
+    }
+  }
+
+  // Process all mappings
+  for (const mapping of safeMappings) {
+    if (mapping.targetFieldId === "field_type") {
+      if (fieldType) record.field_type = fieldType;
+      continue;
+    }
+
+    let effectiveTargetFieldId: THubTargetField;
+    if (mapping.targetFieldId === "response_value") {
+      if (!fieldType) {
+        // Already reported as field_type error, skip response_value routing
+        continue;
+      }
+      try {
+        effectiveTargetFieldId = routeResponseValueTarget(fieldType);
+      } catch (err) {
+        errors.push({
+          rowIndex,
+          field: "response_value",
+          reason: TImportRowErrorReason.RESPONSE_VALUE_ROUTE_FAILED,
+          message: err instanceof Error ? err.message : "Unknown routing error",
+        });
+        continue;
+      }
+    } else {
+      effectiveTargetFieldId = mapping.targetFieldId;
+    }
+
+    const { value, coercionFailed, rawValue } = resolveValueWithDetail(
+      row,
+      mapping,
+      effectiveTargetFieldId
+    );
+
+    if (coercionFailed) {
+      errors.push({
+        rowIndex,
+        field: mapping.targetFieldId,
+        reason: TImportRowErrorReason.TYPE_CONVERSION_FAILED,
+        message: `Cannot convert "${rawValue}" to ${effectiveTargetFieldId}`,
+      });
+    }
+
+    if (value === undefined) continue;
+
+    if (JSON_FIELDS.has(effectiveTargetFieldId)) {
+      try {
+        record[effectiveTargetFieldId] = typeof value === "string" ? JSON.parse(value) : value;
+      } catch {
+        record[effectiveTargetFieldId] = { raw: value };
+      }
+    } else {
+      record[effectiveTargetFieldId] = value;
+    }
+  }
+
+  // Check required fields
+  if (!record.field_id) {
+    errors.push({ rowIndex, field: "field_id", reason: TImportRowErrorReason.FIELD_ID_MISSING });
+  }
+
+  if (tenantId && !record.tenant_id) {
+    record.tenant_id = tenantId;
+  }
+
+  if (!record.tenant_id) {
+    // This shouldn't happen if tenantId is provided, but check anyway
+    errors.push({ rowIndex, field: "tenant_id", reason: TImportRowErrorReason.FIELD_ID_MISSING });
+  }
+
+  if (!record.submission_id) {
+    errors.push({
+      rowIndex,
+      field: "submission_id",
+      reason: TImportRowErrorReason.SUBMISSION_ID_MISSING,
+    });
+  }
+
+  if (errors.length > 0) {
+    return { record: null, errors };
+  }
+
+  const result = record as unknown as FeedbackRecordCreateParams & { _rowIndex?: number };
+  result._rowIndex = rowIndex;
+  return { record: result, errors: [] };
+};
+
+/**
+ * Transform multiple CSV rows into FeedbackRecords with detailed error tracking.
+ * Returns records (with _rowIndex for tracking), skipped count, and errors array.
+ */
+export const transformCsvRowsToFeedbackRecordsWithErrors = (
+  rows: Record<string, string>[],
+  mappings: TFeedbackSourceFieldMapping[],
+  tenantId?: string
+): {
+  records: (FeedbackRecordCreateParams & { _rowIndex?: number })[];
+  skipped: number;
+  errors: TImportRowError[];
+} => {
+  const records: (FeedbackRecordCreateParams & { _rowIndex?: number })[] = [];
+  const errors: TImportRowError[] = [];
+  let skipped = 0;
+
+  for (let i = 0; i < rows.length; i++) {
+    const result = transformCsvRowWithErrors(rows[i], mappings, tenantId, i);
+    if (result.record) {
+      records.push(result.record);
+    } else {
+      skipped++;
+      errors.push(...result.errors);
+    }
+  }
+
+  return { records, skipped, errors };
 };

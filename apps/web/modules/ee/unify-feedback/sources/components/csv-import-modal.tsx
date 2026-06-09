@@ -6,6 +6,7 @@ import { useState } from "react";
 import toast from "react-hot-toast";
 import { useTranslation } from "react-i18next";
 import type { TFeedbackSourceFieldMapping } from "@formbricks/types/feedback-source";
+import type { TImportRowError } from "@/lib/feedback-source/import";
 import { importCsvDataAction } from "@/lib/feedback-source/actions";
 import {
   formatCsvMissingMappedSourceColumns,
@@ -36,6 +37,59 @@ interface CsvImportModalProps {
   onOpenEditFeedbackSource?: () => void;
 }
 
+const MAX_DISPLAYED_ERRORS = 50;
+
+const ERROR_REASON_I18N_MAP: Record<string, string> = {
+  field_type_missing: "workspace.unify.csv_import_error_reason_field_type_missing",
+  field_type_invalid: "workspace.unify.csv_import_error_reason_field_type_invalid",
+  field_id_missing: "workspace.unify.csv_import_error_reason_field_id_missing",
+  submission_id_missing: "workspace.unify.csv_import_error_reason_submission_id_missing",
+  response_value_route_failed: "workspace.unify.csv_import_error_reason_response_value_route_failed",
+  type_conversion_failed: "workspace.unify.csv_import_error_reason_type_conversion_failed",
+  hub_rejected: "workspace.unify.csv_import_error_reason_hub_rejected",
+};
+
+interface ImportErrorsDisplayProps {
+  errors: TImportRowError[];
+  t: (key: string, params?: Record<string, string | number>) => string;
+}
+
+const ImportErrorsDisplay = ({ errors, t }: ImportErrorsDisplayProps) => {
+  const displayed = errors.slice(0, MAX_DISPLAYED_ERRORS);
+  const truncated = errors.length > MAX_DISPLAYED_ERRORS;
+
+  return (
+    <div className="rounded-lg border border-red-200 bg-red-50">
+      <div className="border-b border-red-200 px-4 py-2">
+        <p className="text-sm font-medium text-red-800">{t("workspace.unify.csv_import_errors_title")}</p>
+      </div>
+      <div className="max-h-48 overflow-y-auto px-4 py-2">
+        <ul className="space-y-1">
+          {displayed.map((error, idx) => (
+            <li key={idx} className="text-xs text-red-700">
+              <span className="font-medium">
+                {t("workspace.unify.csv_import_error_row", { row: error.rowIndex + 1 })}
+              </span>
+              {" — "}
+              <span className="font-mono">{error.field}</span>:{" "}
+              <span>{t(ERROR_REASON_I18N_MAP[error.reason] ?? error.reason)}</span>
+              {error.message && <span className="text-red-500"> ({error.message})</span>}
+            </li>
+          ))}
+        </ul>
+        {truncated && (
+          <p className="mt-2 text-xs font-medium text-red-600">
+            {t("workspace.unify.csv_import_errors_truncated", {
+              shown: MAX_DISPLAYED_ERRORS,
+              total: errors.length,
+            })}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+};
+
 export function CsvImportModal({
   open,
   onOpenChange,
@@ -50,6 +104,7 @@ export function CsvImportModal({
   const [parsedData, setParsedData] = useState<Record<string, string>[]>([]);
   const [csvError, setCsvError] = useState("");
   const [isImporting, setIsImporting] = useState(false);
+  const [importErrors, setImportErrors] = useState<TImportRowError[]>([]);
 
   const processCSVFile = (file: File) => {
     setCsvError("");
@@ -126,10 +181,12 @@ export function CsvImportModal({
     if (parsedData.length === 0) return;
 
     setIsImporting(true);
+    setImportErrors([]);
     const result = await importCsvDataAction({ feedbackSourceId, workspaceId, csvData: parsedData });
     setIsImporting(false);
 
     if (result?.data) {
+      const errors = result.data.errors ?? [];
       toast.success(
         t("workspace.unify.csv_import_complete", {
           successes: result.data.successes,
@@ -137,10 +194,16 @@ export function CsvImportModal({
           skipped: result.data.skipped,
         })
       );
-      setCsvFile(null);
-      setParsedData([]);
-      setRowCount(0);
-      onOpenChange(false);
+
+      if (errors.length > 0) {
+        setImportErrors(errors);
+        // Don't close the modal — let user see the errors
+      } else {
+        setCsvFile(null);
+        setParsedData([]);
+        setRowCount(0);
+        onOpenChange(false);
+      }
     } else {
       toast.error(getTranslatedFeedbackSourceError(getFormattedErrorMessage(result), t));
     }
@@ -151,6 +214,7 @@ export function CsvImportModal({
     setParsedData([]);
     setRowCount(0);
     setCsvError("");
+    setImportErrors([]);
   };
 
   return (
@@ -171,6 +235,8 @@ export function CsvImportModal({
               {csvError}
             </Alert>
           )}
+
+          {importErrors.length > 0 && <ImportErrorsDisplay errors={importErrors} t={t} />}
 
           {csvFile ? (
             <div className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-4 py-2">

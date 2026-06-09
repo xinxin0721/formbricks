@@ -3,8 +3,8 @@ import { InvalidInputError } from "@formbricks/types/errors";
 import { TFeedbackSourceWithMappings } from "@formbricks/types/feedback-source";
 import { CSV_IMPORT_MISSING_COLUMNS_ERROR_CODE } from "@/modules/ee/unify-feedback/sources/types";
 import { createFeedbackRecordsBatch } from "@/modules/hub";
-import { transformCsvRowsToFeedbackRecords } from "./csv-transform";
-import { TImportResult } from "./import";
+import { TImportResult, TImportRowError, TImportRowErrorReason } from "./import";
+import { transformCsvRowsToFeedbackRecordsWithErrors } from "./csv-transform";
 import {
   formatMissingRequiredCsvFieldMappingsMessage,
   getMissingCsvMappedSourceColumns,
@@ -38,7 +38,7 @@ export const importCsvData = async (
     throw new InvalidInputError(formatMissingRequiredCsvFieldMappingsMessage());
   }
 
-  const { records, skipped: transformSkipped } = transformCsvRowsToFeedbackRecords(
+  const { records, skipped: transformSkipped, errors: transformErrors } = transformCsvRowsToFeedbackRecordsWithErrors(
     csvRows,
     feedbackSource.fieldMappings,
     feedbackSource.feedbackDirectoryId
@@ -47,11 +47,18 @@ export const importCsvData = async (
   let successes = 0;
   let failures = 0;
   let skipped = transformSkipped;
+  const errors: TImportRowError[] = [...transformErrors];
 
   for (let i = 0; i < records.length; i += CSV_BATCH_SIZE) {
     const batch = records.slice(i, i + CSV_BATCH_SIZE);
-    const { results } = await createFeedbackRecordsBatch(batch);
-    for (const result of results) {
+    // Strip _rowIndex before sending to Hub API
+    const cleanBatch = batch.map(({ _rowIndex, ...record }) => record);
+    const { results } = await createFeedbackRecordsBatch(cleanBatch);
+    for (let j = 0; j < results.length; j++) {
+      const result = results[j];
+      const record = batch[j];
+      const rowIndex = record?._rowIndex ?? -1;
+
       if (result.data !== null) {
         successes++;
       } else if (result.error?.status === 409) {
@@ -59,9 +66,18 @@ export const importCsvData = async (
         skipped++;
       } else {
         failures++;
+        // Add Hub rejection error with original row index
+        if (rowIndex >= 0) {
+          errors.push({
+            rowIndex,
+            field: "hub",
+            reason: TImportRowErrorReason.HUB_REJECTED,
+            message: result.error?.message ?? "Hub rejected this record",
+          });
+        }
       }
     }
   }
 
-  return { successes, failures, skipped };
+  return { successes, failures, skipped, errors: errors.length > 0 ? errors : undefined };
 };

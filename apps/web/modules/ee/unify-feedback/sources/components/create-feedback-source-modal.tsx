@@ -11,6 +11,7 @@ import {
   TFeedbackSourceType,
   UNSUPPORTED_FEEDBACK_SOURCE_ELEMENT_TYPES,
 } from "@formbricks/types/feedback-source";
+import type { TImportRowError } from "@/lib/feedback-source/import";
 import {
   getResponseCountAction,
   importCsvDataAction,
@@ -168,6 +169,7 @@ export const CreateFeedbackSourceModal = ({
   const [isImporting, setIsImporting] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [selectedDirectoryId, setSelectedDirectoryId] = useState<string | null>(directories[0]?.id ?? null);
+  const [csvImportErrors, setCsvImportErrors] = useState<TImportRowError[]>([]);
   const userEditedFeedbackSourceNameRef = useRef(false);
 
   const formbricksValues = formbricksForm.watch();
@@ -252,6 +254,7 @@ export const CreateFeedbackSourceModal = ({
     setEnumValidationErrors([]);
     setResponseCountBySurvey({});
     setCsvFeedbackSourceName("");
+    setCsvImportErrors([]);
     userEditedFeedbackSourceNameRef.current = false;
     setIsImporting(false);
     setIsCreating(false);
@@ -333,6 +336,7 @@ export const CreateFeedbackSourceModal = ({
 
   const handleCsvImport = async (feedbackSourceId: string): Promise<TImportState> => {
     setIsImporting(true);
+    setCsvImportErrors([]);
     const importResult = await importCsvDataAction({
       feedbackSourceId,
       workspaceId,
@@ -341,6 +345,7 @@ export const CreateFeedbackSourceModal = ({
     setIsImporting(false);
 
     if (importResult?.data) {
+      const errors = importResult.data.errors ?? [];
       showFeedbackRecordsSuccessToast(
         t("workspace.unify.csv_import_complete", {
           successes: importResult.data.successes,
@@ -348,6 +353,9 @@ export const CreateFeedbackSourceModal = ({
           skipped: importResult.data.skipped,
         })
       );
+      if (errors.length > 0) {
+        setCsvImportErrors(errors);
+      }
       return "success";
     } else {
       toast.error(getTranslatedFeedbackSourceError(getFormattedErrorMessage(importResult), t));
@@ -647,6 +655,8 @@ export const CreateFeedbackSourceModal = ({
                     })}
                   </Alert>
                 )}
+
+                {csvImportErrors.length > 0 && <ImportErrorsDisplay errors={csvImportErrors} t={t} />}
               </div>
             )}
           </DialogBody>
@@ -710,5 +720,58 @@ const NoFeedbackDirectoryAlert = ({ workspaceId, t }: NoFeedbackDirectoryAlertPr
         </a>
       </div>
     </Alert>
+  );
+};
+
+const MAX_DISPLAYED_ERRORS = 50;
+
+const ERROR_REASON_I18N_MAP: Record<string, string> = {
+  field_type_missing: "workspace.unify.csv_import_error_reason_field_type_missing",
+  field_type_invalid: "workspace.unify.csv_import_error_reason_field_type_invalid",
+  field_id_missing: "workspace.unify.csv_import_error_reason_field_id_missing",
+  submission_id_missing: "workspace.unify.csv_import_error_reason_submission_id_missing",
+  response_value_route_failed: "workspace.unify.csv_import_error_reason_response_value_route_failed",
+  type_conversion_failed: "workspace.unify.csv_import_error_reason_type_conversion_failed",
+  hub_rejected: "workspace.unify.csv_import_error_reason_hub_rejected",
+};
+
+interface ImportErrorsDisplayProps {
+  errors: TImportRowError[];
+  t: (key: string, params?: Record<string, string | number>) => string;
+}
+
+const ImportErrorsDisplay = ({ errors, t }: ImportErrorsDisplayProps) => {
+  const displayed = errors.slice(0, MAX_DISPLAYED_ERRORS);
+  const truncated = errors.length > MAX_DISPLAYED_ERRORS;
+
+  return (
+    <div className="rounded-lg border border-red-200 bg-red-50">
+      <div className="border-b border-red-200 px-4 py-2">
+        <p className="text-sm font-medium text-red-800">{t("workspace.unify.csv_import_errors_title")}</p>
+      </div>
+      <div className="max-h-48 overflow-y-auto px-4 py-2">
+        <ul className="space-y-1">
+          {displayed.map((error, idx) => (
+            <li key={idx} className="text-xs text-red-700">
+              <span className="font-medium">
+                {t("workspace.unify.csv_import_error_row", { row: error.rowIndex + 1 })}
+              </span>
+              {" — "}
+              <span className="font-mono">{error.field}</span>:{" "}
+              <span>{t(ERROR_REASON_I18N_MAP[error.reason] ?? error.reason)}</span>
+              {error.message && <span className="text-red-500"> ({error.message})</span>}
+            </li>
+          ))}
+        </ul>
+        {truncated && (
+          <p className="mt-2 text-xs font-medium text-red-600">
+            {t("workspace.unify.csv_import_errors_truncated", {
+              shown: MAX_DISPLAYED_ERRORS,
+              total: errors.length,
+            })}
+          </p>
+        )}
+      </div>
+    </div>
   );
 };
