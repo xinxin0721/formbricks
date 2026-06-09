@@ -111,9 +111,13 @@ export class RecallNode extends DecoratorNode<ReactNode> {
     return dom;
   }
 
-  updateDOM(_prevNode: RecallNode): boolean {
-    // Return false - let decorate() handle all rendering
-    return false;
+  updateDOM(prevNode: RecallNode): boolean {
+    return (
+      prevNode.__recallItem.label !== this.__recallItem.label ||
+      prevNode.__recallItem.id !== this.__recallItem.id ||
+      prevNode.__recallItem.type !== this.__recallItem.type ||
+      prevNode.__fallbackValue !== this.__fallbackValue
+    );
   }
 
   getRecallItem(): TSurveyRecallItem {
@@ -143,6 +147,7 @@ export class RecallNode extends DecoratorNode<ReactNode> {
 
     return (
       <span
+        key={`${this.__recallItem.id}-${this.__recallItem.label}`}
         className="recall-node z-30 inline-flex h-fit justify-center whitespace-nowrap rounded-md bg-slate-100 text-sm text-slate-700"
         aria-label={`Recall: ${displayLabel}`}
         title={displayLabel}>

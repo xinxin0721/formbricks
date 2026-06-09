@@ -344,7 +344,11 @@ export const RecallPlugin = ({
           const currentLabel =
             getRecallItemLabel(recallItem.id, localSurvey, selectedLanguageCode) ?? recallItem.label;
           if (currentLabel !== recallItem.label) {
-            recallNode.setRecallItemLabel(currentLabel);
+            const newNode = $createRecallNode({
+              recallItem: { ...recallItem, label: currentLabel },
+              fallbackValue: recallNode.getFallbackValue(),
+            });
+            recallNode.replace(newNode);
           }
         }
       },
