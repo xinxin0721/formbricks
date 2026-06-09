@@ -2,6 +2,7 @@ import { Response, Survey } from "@formbricks/database/prisma";
 import { TSurveyQuestionTypeEnum } from "@formbricks/types/surveys/types";
 
 export const workspaceId = "u8qa6u0tlxb6160pi2jb8s4p";
+export const surveyId = "srv-mock-survey-id";
 
 export const openTextQuestion: Survey["questions"][number] = {
   id: "y3ydd3td2iq09wa599cxo1md",
@@ -26,7 +27,7 @@ export const fileUploadQuestion: Survey["questions"][number] = {
 export const responseData: Response["data"] = {
   [openTextQuestion.id]: "Open Text Answer",
   [fileUploadQuestion.id]: [
-    `https://example.com/storage/${workspaceId}/private/file1.png`,
-    `https://example.com/storage/${workspaceId}/private/file2.pdf`,
+    `/storage/${workspaceId}/private/surveys/${surveyId}/elements/${fileUploadQuestion.id}/file1--fid--abc.png`,
+    `/storage/${workspaceId}/private/surveys/${surveyId}/elements/${fileUploadQuestion.id}/file2--fid--def.pdf`,
   ],
 };

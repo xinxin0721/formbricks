@@ -100,18 +100,41 @@ export const validateSingleFile = (
   return !allowedFileExtensions || allowedFileExtensions.includes(extension as TAllowedFileExtension);
 };
 
-export const validateFileUploads = (data?: TResponseData, questions?: TSurveyQuestion[]): boolean => {
+export const validateFileUploads = ({
+  data,
+  workspaceId,
+  surveyId,
+  blocks,
+  questions,
+}: {
+  data?: TResponseData;
+  workspaceId: string;
+  surveyId: string;
+  blocks?: TSurveyBlock[] | null;
+  questions?: TSurveyQuestion[] | null;
+}): boolean => {
   if (!data) return true;
-  for (const key of Object.keys(data)) {
-    const question = questions?.find((q) => q.id === key);
-    if (!question || question.type !== TSurveyQuestionTypeEnum.FileUpload) continue;
 
-    const fileUrls = data[key];
+  const fileUploadConfigs = getSurveyFileUploadConfigs({ blocks, questions });
 
+  for (const config of fileUploadConfigs) {
+    const fileUrls = data[config.id];
+
+    if (fileUrls === undefined) continue;
     if (!Array.isArray(fileUrls) || !fileUrls.every((url) => typeof url === "string")) return false;
 
     for (const fileUrl of fileUrls) {
-      if (!validateSingleFile(fileUrl, question.allowedFileExtensions)) return false;
+      if (!validateSingleFile(fileUrl, config.allowedFileExtensions)) return false;
+      if (
+        !isScopedPrivateUploadUrl({
+          fileUrl,
+          workspaceId,
+          surveyId,
+          elementId: config.id,
+        })
+      ) {
+        return false;
+      }
     }
   }
 
@@ -243,7 +266,7 @@ export const parseStorageFileUrl = (fileUrl: string): TParsedStorageFileUrl | nu
   return { storageId, accessType, fileName };
 };
 
-const isScopedPrivateUploadUrl = ({
+export const isScopedPrivateUploadUrl = ({
   fileUrl,
   workspaceId,
   surveyId,

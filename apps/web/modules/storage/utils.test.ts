@@ -224,9 +224,15 @@ describe("storage utils", () => {
   });
 
   describe("validateFileUploads", () => {
-    test("should return true for valid file uploads in response data", () => {
+    const workspaceId = "ws123";
+    const surveyId = "srv123";
+
+    test("should return true for valid scoped file uploads in response data", () => {
       const responseData = {
-        question1: ["https://example.com/storage/file1.jpg", "https://example.com/storage/file2.pdf"],
+        question1: [
+          "/storage/ws123/private/surveys/srv123/elements/question1/file1--fid--abc.jpg",
+          "/storage/ws123/private/surveys/srv123/elements/question1/file2--fid--def.pdf",
+        ],
       };
 
       const questions = [
@@ -237,12 +243,12 @@ describe("storage utils", () => {
         } as TSurveyQuestion,
       ];
 
-      expect(validateFileUploads(responseData, questions)).toBe(true);
+      expect(validateFileUploads({ data: responseData, workspaceId, surveyId, questions })).toBe(true);
     });
 
     test("should return false when file url is not a string", () => {
       const responseData = {
-        question1: [123, "https://example.com/storage/file.jpg"],
+        question1: [123, "/storage/ws123/private/surveys/srv123/elements/question1/file--fid--abc.jpg"],
       } as TResponseData;
 
       const questions = [
@@ -253,12 +259,12 @@ describe("storage utils", () => {
         } as TSurveyQuestion,
       ];
 
-      expect(validateFileUploads(responseData, questions)).toBe(false);
+      expect(validateFileUploads({ data: responseData, workspaceId, surveyId, questions })).toBe(false);
     });
 
     test("should return false when file urls are not in an array", () => {
       const responseData = {
-        question1: "https://example.com/storage/file.jpg",
+        question1: "/storage/ws123/private/surveys/srv123/elements/question1/file--fid--abc.jpg",
       };
 
       const questions = [
@@ -269,12 +275,12 @@ describe("storage utils", () => {
         } as TSurveyQuestion,
       ];
 
-      expect(validateFileUploads(responseData, questions)).toBe(false);
+      expect(validateFileUploads({ data: responseData, workspaceId, surveyId, questions })).toBe(false);
     });
 
     test("should return false when file extension is not allowed", () => {
       const responseData = {
-        question1: ["https://example.com/storage/file.exe"],
+        question1: ["/storage/ws123/private/surveys/srv123/elements/question1/file--fid--abc.exe"],
       };
 
       const questions = [
@@ -285,15 +291,14 @@ describe("storage utils", () => {
         } as TSurveyQuestion,
       ];
 
-      expect(validateFileUploads(responseData, questions)).toBe(false);
+      expect(validateFileUploads({ data: responseData, workspaceId, surveyId, questions })).toBe(false);
     });
 
     test("should return false when file name cannot be extracted", () => {
-      // Mock implementation to return null for this specific URL
       mockGetOriginalFileNameFromUrl.mockImplementationOnce(() => undefined);
 
       const responseData = {
-        question1: ["https://example.com/invalid-url"],
+        question1: ["/storage/ws123/private/surveys/srv123/elements/question1/invalid--fid--abc"],
       };
 
       const questions = [
@@ -304,14 +309,16 @@ describe("storage utils", () => {
         } as TSurveyQuestion,
       ];
 
-      expect(validateFileUploads(responseData, questions)).toBe(false);
+      expect(validateFileUploads({ data: responseData, workspaceId, surveyId, questions })).toBe(false);
     });
 
     test("should return false when file has no extension", () => {
       mockGetOriginalFileNameFromUrl.mockImplementationOnce(() => "file-without-extension");
 
       const responseData = {
-        question1: ["https://example.com/storage/file-without-extension"],
+        question1: [
+          "/storage/ws123/private/surveys/srv123/elements/question1/file-without-extension--fid--abc",
+        ],
       };
 
       const questions = [
@@ -322,12 +329,92 @@ describe("storage utils", () => {
         } as TSurveyQuestion,
       ];
 
-      expect(validateFileUploads(responseData, questions)).toBe(false);
+      expect(validateFileUploads({ data: responseData, workspaceId, surveyId, questions })).toBe(false);
+    });
+
+    test("should return false when URL has wrong workspaceId (cross-workspace)", () => {
+      const responseData = {
+        question1: ["/storage/other-ws/private/surveys/srv123/elements/question1/file--fid--abc.jpg"],
+      };
+
+      const questions = [
+        {
+          id: "question1",
+          type: "fileUpload" as const,
+          allowedFileExtensions: ["jpg"],
+        } as TSurveyQuestion,
+      ];
+
+      expect(validateFileUploads({ data: responseData, workspaceId, surveyId, questions })).toBe(false);
+    });
+
+    test("should return false when URL has wrong surveyId (cross-survey)", () => {
+      const responseData = {
+        question1: ["/storage/ws123/private/surveys/other-srv/elements/question1/file--fid--abc.jpg"],
+      };
+
+      const questions = [
+        {
+          id: "question1",
+          type: "fileUpload" as const,
+          allowedFileExtensions: ["jpg"],
+        } as TSurveyQuestion,
+      ];
+
+      expect(validateFileUploads({ data: responseData, workspaceId, surveyId, questions })).toBe(false);
+    });
+
+    test("should return false when URL has wrong elementId (cross-element)", () => {
+      const responseData = {
+        question1: ["/storage/ws123/private/surveys/srv123/elements/other-el/file--fid--abc.jpg"],
+      };
+
+      const questions = [
+        {
+          id: "question1",
+          type: "fileUpload" as const,
+          allowedFileExtensions: ["jpg"],
+        } as TSurveyQuestion,
+      ];
+
+      expect(validateFileUploads({ data: responseData, workspaceId, surveyId, questions })).toBe(false);
+    });
+
+    test("should return false for public storage URLs", () => {
+      const responseData = {
+        question1: ["/storage/ws123/public/file--fid--abc.jpg"],
+      };
+
+      const questions = [
+        {
+          id: "question1",
+          type: "fileUpload" as const,
+          allowedFileExtensions: ["jpg"],
+        } as TSurveyQuestion,
+      ];
+
+      expect(validateFileUploads({ data: responseData, workspaceId, surveyId, questions })).toBe(false);
+    });
+
+    test("should return false for external URLs", () => {
+      const responseData = {
+        question1: ["https://evil.com/storage/ws123/private/surveys/srv123/elements/question1/file.jpg"],
+      };
+
+      const questions = [
+        {
+          id: "question1",
+          type: "fileUpload" as const,
+          allowedFileExtensions: ["jpg"],
+        } as TSurveyQuestion,
+      ];
+
+      expect(validateFileUploads({ data: responseData, workspaceId, surveyId, questions })).toBe(false);
     });
 
     test("should ignore non-fileUpload questions", () => {
       const responseData = {
-        question1: ["https://example.com/storage/file.jpg"],
+        question1: ["/storage/ws123/private/surveys/srv123/elements/question1/file--fid--abc.jpg"],
         question2: "Some text answer",
       };
 
@@ -343,15 +430,15 @@ describe("storage utils", () => {
         },
       ] as TSurveyQuestion[];
 
-      expect(validateFileUploads(responseData, questions)).toBe(true);
+      expect(validateFileUploads({ data: responseData, workspaceId, surveyId, questions })).toBe(true);
     });
 
-    test("should return true when no questions are provided", () => {
+    test("should return true when no file upload configs exist", () => {
       const responseData = {
-        question1: ["https://example.com/storage/file.jpg"],
+        question1: ["/storage/ws123/private/surveys/srv123/elements/question1/file--fid--abc.jpg"],
       };
 
-      expect(validateFileUploads(responseData)).toBe(true);
+      expect(validateFileUploads({ data: responseData, workspaceId, surveyId })).toBe(true);
     });
   });
 

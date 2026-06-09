@@ -1,14 +1,26 @@
 import "server-only";
 import { prisma } from "@formbricks/database";
 import { Prisma } from "@formbricks/database/prisma";
+import { logger } from "@formbricks/logger";
+import { deleteFilesByPrefix } from "@formbricks/storage";
 import { DatabaseError } from "@formbricks/types/errors";
 import { convertFloatTo2Decimal } from "@/app/(app)/workspaces/[workspaceId]/surveys/[surveyId]/(analysis)/summary/lib/utils";
 
 export const deleteResponsesAndDisplaysForSurvey = async (
-  surveyId: string
+  surveyId: string,
+  workspaceId: string
 ): Promise<{ deletedResponsesCount: number; deletedDisplaysCount: number }> => {
   try {
-    // Delete all responses for this survey
+    // Clean up all uploaded files for this survey from S3 before deleting DB records.
+    // Uses prefix-based deletion which is more efficient than per-response cleanup.
+    const prefix = `${workspaceId}/private/surveys/${surveyId}`;
+    const deleteFilesResult = await deleteFilesByPrefix(prefix);
+    if (!deleteFilesResult.ok) {
+      logger.warn(
+        { error: deleteFilesResult.error, prefix },
+        "Failed to delete survey files from storage during survey reset"
+      );
+    }
 
     const [deletedResponsesCount, deletedDisplaysCount] = await prisma.$transaction([
       prisma.response.deleteMany({

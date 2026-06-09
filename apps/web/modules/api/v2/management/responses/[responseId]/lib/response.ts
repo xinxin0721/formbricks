@@ -112,7 +112,9 @@ export const deleteResponse = async (responseId: string): Promise<Result<Respons
     await findAndDeleteUploadedFilesInResponse(
       deletedResponse.data,
       surveyQuestionsResult.data.questions,
-      surveyQuestionsResult.data.workspaceId
+      surveyQuestionsResult.data.blocks,
+      surveyQuestionsResult.data.workspaceId,
+      deletedResponse.surveyId
     );
 
     return ok(deletedResponse);

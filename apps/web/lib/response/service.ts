@@ -23,7 +23,7 @@ import { getElementsFromBlocks } from "@/lib/survey/utils";
 import { getIsQuotasEnabled } from "@/modules/ee/license-check/lib/utils";
 import { reduceQuotaLimits } from "@/modules/ee/quotas/lib/quotas";
 import { deleteFile } from "@/modules/storage/service";
-import { parseStorageFileUrl, resolveStorageUrlsInObject } from "@/modules/storage/utils";
+import { isScopedPrivateUploadUrl, parseStorageFileUrl, resolveStorageUrlsInObject } from "@/modules/storage/utils";
 import { getOrganizationIdFromWorkspaceId } from "@/modules/survey/lib/organization";
 import { getOrganizationBilling } from "@/modules/survey/lib/survey";
 import { ITEMS_PER_PAGE } from "../constants";
@@ -589,12 +589,29 @@ const findAndDeleteUploadedFilesInResponse = async (response: TResponse, survey:
     elements.filter((element) => element.type === TSurveyElementTypeEnum.FileUpload).map((q) => q.id)
   );
 
-  const fileUrls = Object.entries(response.data)
+  const fileUrlsWithElementId = Object.entries(response.data)
     .filter(([elementId]) => fileUploadElements.has(elementId))
-    .flatMap(([, elementResponse]) => elementResponse as string[]);
+    .flatMap(([elementId, elementResponse]) =>
+      (elementResponse as string[]).map((url) => ({ url, elementId }))
+    );
 
-  const deletionPromises = fileUrls.map(async (fileUrl) => {
+  const deletionPromises = fileUrlsWithElementId.map(async ({ url: fileUrl, elementId }) => {
     try {
+      if (
+        !isScopedPrivateUploadUrl({
+          fileUrl,
+          workspaceId: survey.workspaceId,
+          surveyId: survey.id,
+          elementId,
+        })
+      ) {
+        logger.warn(
+          { fileUrl, surveyId: survey.id, workspaceId: survey.workspaceId },
+          "Skipping deletion of out-of-scope file URL"
+        );
+        return;
+      }
+
       const storageFile = parseStorageFileUrl(fileUrl);
 
       if (!storageFile) {

@@ -163,7 +163,15 @@ export const PUT = (request: Request, props: { params: Promise<{ responseId: str
         return handleApiError(request, questionsResponse.error as ApiErrorResponseV2, auditLog);
       }
 
-      if (!validateFileUploads(body.data, questionsResponse.data.questions)) {
+      if (
+        !validateFileUploads({
+          data: body.data,
+          workspaceId: workspaceIdResult.data.workspaceId,
+          surveyId: existingResponse.data.surveyId,
+          blocks: questionsResponse.data.blocks,
+          questions: questionsResponse.data.questions,
+        })
+      ) {
         return handleApiError(
           request,
           {

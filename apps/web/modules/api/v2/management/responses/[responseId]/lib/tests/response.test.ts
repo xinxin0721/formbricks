@@ -299,7 +299,9 @@ describe("Response Lib", () => {
       expect(findAndDeleteUploadedFilesInResponse).toHaveBeenCalledWith(
         response.data,
         survey.questions,
-        survey.workspaceId
+        survey.blocks,
+        survey.workspaceId,
+        response.surveyId
       );
       expect(result.ok).toBe(true);
       if (result.ok) {

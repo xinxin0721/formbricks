@@ -105,7 +105,8 @@ export const resetSurveyAction = authenticatedActionClient.inputSchema(ZResetSur
     ctx.auditLoggingCtx.oldObject = null;
 
     const { deletedResponsesCount, deletedDisplaysCount } = await deleteResponsesAndDisplaysForSurvey(
-      parsedInput.surveyId
+      parsedInput.surveyId,
+      workspaceId
     );
 
     ctx.auditLoggingCtx.newObject = {

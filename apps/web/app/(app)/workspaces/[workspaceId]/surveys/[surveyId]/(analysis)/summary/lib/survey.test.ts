@@ -21,11 +21,19 @@ vi.mock("@formbricks/database", () => ({
   },
 }));
 
+// Mock storage
+const mockDeleteFilesByPrefix = vi.fn();
+vi.mock("@formbricks/storage", () => ({
+  deleteFilesByPrefix: (...args: unknown[]) => mockDeleteFilesByPrefix(...args),
+}));
+
 const surveyId = "clq5n7p1q0000m7z0h5p6g3r2";
+const workspaceId = "clq5n7p1q0000m7z0h5p6g3r3";
 
 beforeEach(() => {
   vi.resetModules();
   vi.resetAllMocks();
+  mockDeleteFilesByPrefix.mockResolvedValue({ ok: true });
 });
 
 describe("Tests for deleteResponsesAndDisplaysForSurvey service", () => {
@@ -36,7 +44,7 @@ describe("Tests for deleteResponsesAndDisplaysForSurvey service", () => {
       // Mock $transaction to return the results directly
       vi.mocked(prisma.$transaction).mockResolvedValue([{ count: 5 }, { count: 3 }]);
 
-      const result = await deleteResponsesAndDisplaysForSurvey(surveyId);
+      const result = await deleteResponsesAndDisplaysForSurvey(surveyId, workspaceId);
 
       expect(prisma.$transaction).toHaveBeenCalled();
       expect(result).toEqual({
@@ -51,7 +59,7 @@ describe("Tests for deleteResponsesAndDisplaysForSurvey service", () => {
       // Mock $transaction to return zero counts
       vi.mocked(prisma.$transaction).mockResolvedValue([{ count: 0 }, { count: 0 }]);
 
-      const result = await deleteResponsesAndDisplaysForSurvey(surveyId);
+      const result = await deleteResponsesAndDisplaysForSurvey(surveyId, workspaceId);
 
       expect(result).toEqual({
         deletedResponsesCount: 0,
@@ -72,7 +80,7 @@ describe("Tests for deleteResponsesAndDisplaysForSurvey service", () => {
 
       vi.mocked(prisma.$transaction).mockRejectedValue(errToThrow);
 
-      await expect(deleteResponsesAndDisplaysForSurvey(surveyId)).rejects.toThrow(DatabaseError);
+      await expect(deleteResponsesAndDisplaysForSurvey(surveyId, workspaceId)).rejects.toThrow(DatabaseError);
     });
 
     test("Throws a generic Error for other exceptions", async () => {
@@ -81,7 +89,7 @@ describe("Tests for deleteResponsesAndDisplaysForSurvey service", () => {
       const mockErrorMessage = "Mock error message";
       vi.mocked(prisma.$transaction).mockRejectedValue(new Error(mockErrorMessage));
 
-      await expect(deleteResponsesAndDisplaysForSurvey(surveyId)).rejects.toThrow(Error);
+      await expect(deleteResponsesAndDisplaysForSurvey(surveyId, workspaceId)).rejects.toThrow(Error);
     });
   });
 });

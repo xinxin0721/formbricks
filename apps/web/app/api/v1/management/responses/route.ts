@@ -137,7 +137,15 @@ export const POST = withV1ApiWrapper({
         };
       }
 
-      if (!validateFileUploads(responseInput.data, surveyResult.survey.questions)) {
+      if (
+        !validateFileUploads({
+          data: responseInput.data,
+          workspaceId: responseInput.workspaceId,
+          surveyId: responseInput.surveyId,
+          blocks: surveyResult.survey.blocks,
+          questions: surveyResult.survey.questions,
+        })
+      ) {
         return {
           response: responses.badRequestResponse("Invalid file upload response"),
         };
