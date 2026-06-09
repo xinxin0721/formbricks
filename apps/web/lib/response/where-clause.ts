@@ -3,7 +3,6 @@ import { Prisma } from "@formbricks/database/prisma";
 import { TResponseFilterCriteria } from "@formbricks/types/responses";
 import { TSurvey } from "@formbricks/types/surveys/types";
 import { getElementsFromBlocks } from "@/modules/survey/lib/client-utils";
-import { generateAllPermutationsOfSubsets } from "./utils";
 
 const createFilterTags = (tags: TResponseFilterCriteria["tags"]) => {
   if (!tags) return [];
@@ -321,61 +320,83 @@ export const buildWhereClause = (survey: TSurvey, filterCriteria?: TResponseFilt
             },
           });
           break;
-        case "includesAll":
-          data.push({
-            data: {
-              path: [key],
-              array_contains: val.value,
-            },
-          });
-          break;
-        case "includesOne": {
-          const values = new Set(val.value.map((v) => v.toString()));
-          const otherChoice =
-            element && (element.type === "multipleChoiceMulti" || element.type === "multipleChoiceSingle")
-              ? element.choices.find((choice) => choice.id === "other")
-              : null;
-
-          if (
+        case "includesAll": {
+          const isChoiceElement =
             element &&
-            (element.type === "multipleChoiceMulti" || element.type === "multipleChoiceSingle") &&
-            element.choices.map((choice) => choice.id).includes("other") &&
-            otherChoice &&
-            values.has(otherChoice.label.default)
-          ) {
-            const predefinedLabels: string[] = [];
+            (element.type === "multipleChoiceMulti" || element.type === "ranking");
 
-            element.choices.forEach((choice) => {
-              Object.values(choice.label).forEach((label) => {
-                if (!values.has(label)) {
-                  predefinedLabels.push(label);
-                }
-              });
-            });
-
-            const subsets = generateAllPermutationsOfSubsets(predefinedLabels);
-            if (element.type === "multipleChoiceMulti") {
-              const subsetConditions = subsets.map((subset) => ({
-                data: { path: [key], equals: subset },
-              }));
-              data.push({
-                NOT: {
-                  OR: subsetConditions,
-                },
-              });
-            } else {
-              data.push({
-                AND: predefinedLabels.map((label) => ({
-                  NOT: {
-                    data: {
-                      path: [key],
-                      equals: label,
-                    },
-                  },
+          if (isChoiceElement && "choices" in element) {
+            // For each selected filter value, expand to all language variants
+            // of that choice's label. The response array must contain at least
+            // one variant per selected choice.
+            const andConditions: Prisma.ResponseWhereInput[] = [];
+            for (const filterValue of val.value) {
+              const fv = filterValue.toString();
+              const choice = element.choices.find(
+                (c: { id: string; label: Record<string, string> }) =>
+                  c.label.default === fv || Object.values(c.label).includes(fv)
+              );
+              const labels = choice
+                ? Object.values(choice.label).filter(Boolean)
+                : [fv];
+              andConditions.push({
+                OR: labels.map((label: string) => ({
+                  data: { path: [key], array_contains: [label] },
                 })),
               });
             }
+            if (andConditions.length > 0) {
+              data.push({ AND: andConditions });
+            }
           } else {
+            data.push({
+              data: {
+                path: [key],
+                array_contains: val.value,
+              },
+            });
+          }
+          break;
+        }
+        case "includesOne": {
+          const isChoiceElement =
+            element &&
+            (element.type === "multipleChoiceMulti" ||
+              element.type === "multipleChoiceSingle" ||
+              element.type === "ranking");
+
+          if (isChoiceElement && "choices" in element) {
+            // Expand each filter value to ALL language variants of the
+            // matching choice label so that responses stored in any language
+            // are found.
+            const allMatchingLabels: string[] = [];
+            for (const filterValue of val.value) {
+              const fv = filterValue.toString();
+              const choice = element.choices.find(
+                (c: { id: string; label: Record<string, string> }) =>
+                  c.label.default === fv || Object.values(c.label).includes(fv)
+              );
+              if (choice) {
+                allMatchingLabels.push(
+                  ...Object.values(choice.label).filter(Boolean)
+                );
+              } else {
+                // Backward compat: filterValue itself may be a raw label
+                allMatchingLabels.push(fv);
+              }
+            }
+
+            const uniqueLabels = [...new Set(allMatchingLabels)];
+            data.push({
+              OR: uniqueLabels.map((label: string) => ({
+                OR: [
+                  { data: { path: [key], array_contains: [label] } },
+                  { data: { path: [key], equals: label } },
+                ],
+              })),
+            });
+          } else {
+            // Non-choice elements (NPS, etc.): keep original behaviour
             data.push({
               OR: val.value.map((value: string | number) => ({
                 OR: [

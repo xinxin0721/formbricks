@@ -56,7 +56,8 @@ const checkIsMultiple = (
   const isMultiSelectType =
     type === TSurveyElementTypeEnum.MultipleChoiceMulti ||
     type === TSurveyElementTypeEnum.MultipleChoiceSingle ||
-    type === TSurveyElementTypeEnum.PictureSelection;
+    type === TSurveyElementTypeEnum.PictureSelection ||
+    type === TSurveyElementTypeEnum.Ranking;
   const isNPSIncludesEither = type === TSurveyElementTypeEnum.NPS && filterValue === "Includes either";
   return isMultiSelectType || isNPSIncludesEither;
 };

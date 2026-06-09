@@ -24,6 +24,27 @@ import { getFormattedDateTimeString } from "../utils/datetime";
 import { sanitizeString } from "../utils/strings";
 
 /**
+ * Resolves a stored response value to a choice ID by checking ALL language
+ * variants of each choice's label. Skips the "other" choice during matching
+ * so that free-text values that happen to match a predefined label still
+ * resolve correctly.
+ *
+ * Used by both filter and export code paths to ensure a single, consistent
+ * label→ID mapping.
+ */
+export const resolveChoiceId = (
+  value: string,
+  choices: { id: string; label: Record<string, string> }[]
+): string => {
+  for (const choice of choices) {
+    if (choice.id !== "other" && Object.values(choice.label).includes(value)) {
+      return choice.id;
+    }
+  }
+  return "other";
+};
+
+/**
  * Extracts choice IDs from response values for multiple choice elements
  * @param responseValue - The response value (string for single choice, array for multi choice)
  * @param element - The survey element containing choices
@@ -33,7 +54,7 @@ import { sanitizeString } from "../utils/strings";
 export const extractChoiceIdsFromResponse = (
   responseValue: TResponseDataValue,
   element: TSurveyElement,
-  language: string = "default"
+  _language: string = "default"
 ): string[] => {
   if (
     element.type !== "multipleChoiceMulti" &&
@@ -62,31 +83,16 @@ export const extractChoiceIdsFromResponse = (
     return [];
   }
 
-  const defaultLanguage = language ?? "default";
-
-  // Helper function to find choice by label - eliminates duplication
-  const findChoiceByLabel = (choiceLabel: string): string | null => {
-    const targetChoice = element.choices.find((c) => {
-      // Try exact language match first
-      if (c.label[defaultLanguage] === choiceLabel) {
-        return true;
-      }
-      // Fall back to checking all language values
-      return Object.values(c.label).includes(choiceLabel);
-    });
-    return targetChoice?.id || "other";
-  };
-
   if (Array.isArray(responseValue)) {
     // Multiple choice case - response is an array of selected choice labels
     // Filter out empty string sentinel used as "other" marker in multipleChoiceMulti
     return responseValue
       .filter((v) => v !== "")
-      .map(findChoiceByLabel)
+      .map((v) => resolveChoiceId(v, element.choices))
       .filter((choiceId): choiceId is string => choiceId !== null);
   } else if (typeof responseValue === "string") {
     // Single choice case - response is a single choice label
-    const choiceId = findChoiceByLabel(responseValue);
+    const choiceId = resolveChoiceId(responseValue, element.choices);
     return choiceId ? [choiceId] : [];
   }
 
@@ -101,7 +107,7 @@ export const getChoiceIdByValue = (
     return element.choices.find((choice) => choice.imageUrl === value)?.id ?? "other";
   }
 
-  return element.choices.find((choice) => choice.label.default === value)?.id ?? "other";
+  return resolveChoiceId(value, element.choices);
 };
 
 export const calculateTtcTotal = (ttc: TResponseTtc) => {
@@ -381,51 +387,4 @@ export const getResponseHiddenFields = (
   } catch (error) {
     throw error;
   }
-};
-
-export const generateAllPermutationsOfSubsets = (array: string[]): string[][] => {
-  const subsets: string[][] = [];
-
-  // Helper function to generate permutations of an array
-  const generatePermutations = (arr: string[]): string[][] => {
-    const permutations: string[][] = [];
-
-    // Recursive function to generate permutations
-    const permute = (current: string[], remaining: string[]): void => {
-      if (remaining.length === 0) {
-        permutations.push(current.slice()); // Make a copy of the current permutation
-        return;
-      }
-
-      for (let i = 0; i < remaining.length; i++) {
-        current.push(remaining[i]);
-        permute(current, remaining.slice(0, i).concat(remaining.slice(i + 1)));
-        current.pop();
-      }
-    };
-
-    permute([], arr);
-    return permutations;
-  };
-
-  // Recursive function to generate subsets
-  const findSubsets = (currentIndex: number, currentSubset: string[]): void => {
-    if (currentIndex === array.length) {
-      if (currentSubset.length > 0) {
-        // Skip empty subset if not needed
-        const allPermutations = generatePermutations(currentSubset);
-        subsets.push(...allPermutations); // Spread operator to add all permutations individually
-      }
-      return;
-    }
-
-    // Include the current element
-    findSubsets(currentIndex + 1, currentSubset.concat(array[currentIndex]));
-
-    // Exclude the current element
-    findSubsets(currentIndex + 1, currentSubset);
-  };
-
-  findSubsets(0, []);
-  return subsets;
 };

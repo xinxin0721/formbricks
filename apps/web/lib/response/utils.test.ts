@@ -8,7 +8,6 @@ import {
   extracMetadataKeys,
   extractChoiceIdsFromResponse,
   extractSurveyDetails,
-  generateAllPermutationsOfSubsets,
   getResponseContactAttributes,
   getResponseHiddenFields,
   getResponseMeta,
@@ -383,7 +382,7 @@ describe("Response Utils", () => {
       ]);
     });
 
-    test("includesOne: multiple choice multi with other choice selected", () => {
+    test("includesOne: multiple choice multi expands labels across languages", () => {
       const choiceSurvey: Partial<TSurvey> = {
         id: "s4",
         name: "ChoiceSurvey",
@@ -398,8 +397,8 @@ describe("Response Utils", () => {
                 headline: { default: "Pick many" },
                 required: false,
                 choices: [
-                  { id: "a", label: { default: "A" } },
-                  { id: "b", label: { default: "B" } },
+                  { id: "a", label: { default: "Red", zh: "红色" } },
+                  { id: "b", label: { default: "Blue", zh: "蓝色" } },
                   { id: "other", label: { default: "Other" } },
                 ],
                 shuffleOption: "none",
@@ -418,27 +417,31 @@ describe("Response Utils", () => {
         status: "inProgress",
       };
 
+      // Filtering by the default-language label "Red" should expand
+      // to also match the Chinese label "红色" in stored responses.
       const result = buildWhereClause(choiceSurvey as TSurvey, {
-        data: { qMulti: { op: "includesOne", value: ["Other"] } },
+        data: { qMulti: { op: "includesOne", value: ["Red"] } },
       });
 
-      expect(result.AND).toEqual([
+      // Each language variant of the choice gets its own OR group
+      const inner = (result.AND as any[])[0].AND[0];
+      expect(inner.OR).toEqual([
         {
-          AND: [
-            {
-              NOT: {
-                OR: expect.arrayContaining([
-                  { data: { path: ["qMulti"], equals: ["A"] } },
-                  { data: { path: ["qMulti"], equals: ["B"] } },
-                ]),
-              },
-            },
+          OR: [
+            { data: { path: ["qMulti"], array_contains: ["Red"] } },
+            { data: { path: ["qMulti"], equals: "Red" } },
+          ],
+        },
+        {
+          OR: [
+            { data: { path: ["qMulti"], array_contains: ["红色"] } },
+            { data: { path: ["qMulti"], equals: "红色" } },
           ],
         },
       ]);
     });
 
-    test("includesOne: multiple choice single with other choice selected", () => {
+    test("includesOne: multiple choice single expands labels across languages", () => {
       const choiceSurvey: Partial<TSurvey> = {
         id: "s5",
         name: "SingleChoiceSurvey",
@@ -453,9 +456,8 @@ describe("Response Utils", () => {
                 headline: { default: "Pick one" },
                 required: false,
                 choices: [
-                  { id: "a", label: { default: "A" } },
-                  { id: "b", label: { default: "B" } },
-                  { id: "other", label: { default: "Other" } },
+                  { id: "a", label: { default: "Choice A", fr: "Choix A" } },
+                  { id: "b", label: { default: "Choice B", fr: "Choix B" } },
                 ],
                 shuffleOption: "none",
                 isDraft: false,
@@ -473,22 +475,139 @@ describe("Response Utils", () => {
         status: "inProgress",
       };
 
+      // Filtering by the default-language label should expand
+      // to also match the French label in stored responses.
       const result = buildWhereClause(choiceSurvey as TSurvey, {
-        data: { qSingle: { op: "includesOne", value: ["Other"] } },
+        data: { qSingle: { op: "includesOne", value: ["Choice A"] } },
       });
 
-      expect(result.AND).toEqual([
+      const inner = (result.AND as any[])[0].AND[0];
+      expect(inner.OR).toEqual([
         {
-          AND: [
-            {
-              AND: [
-                { NOT: { data: { path: ["qSingle"], equals: "A" } } },
-                { NOT: { data: { path: ["qSingle"], equals: "B" } } },
-              ],
-            },
+          OR: [
+            { data: { path: ["qSingle"], array_contains: ["Choice A"] } },
+            { data: { path: ["qSingle"], equals: "Choice A" } },
+          ],
+        },
+        {
+          OR: [
+            { data: { path: ["qSingle"], array_contains: ["Choix A"] } },
+            { data: { path: ["qSingle"], equals: "Choix A" } },
           ],
         },
       ]);
+    });
+
+    test("includesOne: ranking expands choice labels across languages", () => {
+      const rankingSurvey: Partial<TSurvey> = {
+        id: "s6",
+        name: "RankingSurvey",
+        blocks: [
+          {
+            id: "block1",
+            name: "Block 1",
+            elements: [
+              {
+                id: "qRank",
+                type: TSurveyElementTypeEnum.Ranking,
+                headline: { default: "Rank these" },
+                required: false,
+                choices: [
+                  { id: "r1", label: { default: "First", de: "Erste" } },
+                  { id: "r2", label: { default: "Second", de: "Zweite" } },
+                ],
+                shuffleOption: "none",
+                isDraft: false,
+              },
+            ],
+          },
+        ],
+        questions: [],
+        type: "app",
+        hiddenFields: { enabled: false, fieldIds: [] },
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        workspaceId: "e6",
+        createdBy: "u6",
+        status: "inProgress",
+      };
+
+      const result = buildWhereClause(rankingSurvey as TSurvey, {
+        data: { qRank: { op: "includesOne", value: ["First"] } },
+      });
+
+      const inner = (result.AND as any[])[0].AND[0];
+      expect(inner.OR).toEqual([
+        {
+          OR: [
+            { data: { path: ["qRank"], array_contains: ["First"] } },
+            { data: { path: ["qRank"], equals: "First" } },
+          ],
+        },
+        {
+          OR: [
+            { data: { path: ["qRank"], array_contains: ["Erste"] } },
+            { data: { path: ["qRank"], equals: "Erste" } },
+          ],
+        },
+      ]);
+    });
+
+    test("includesAll: multiple choice multi expands labels across languages", () => {
+      const choiceSurvey: Partial<TSurvey> = {
+        id: "s7",
+        name: "ChoiceSurvey",
+        blocks: [
+          {
+            id: "block1",
+            name: "Block 1",
+            elements: [
+              {
+                id: "qMulti",
+                type: TSurveyElementTypeEnum.MultipleChoiceMulti,
+                headline: { default: "Pick many" },
+                required: false,
+                choices: [
+                  { id: "a", label: { default: "Red", zh: "红色" } },
+                  { id: "b", label: { default: "Blue", zh: "蓝色" } },
+                ],
+                shuffleOption: "none",
+                isDraft: false,
+              },
+            ],
+          },
+        ],
+        questions: [],
+        type: "app",
+        hiddenFields: { enabled: false, fieldIds: [] },
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        workspaceId: "e7",
+        createdBy: "u7",
+        status: "inProgress",
+      };
+
+      // includesAll: each selected choice must appear (in any language) in the array
+      const result = buildWhereClause(choiceSurvey as TSurvey, {
+        data: { qMulti: { op: "includesAll", value: ["Red", "Blue"] } },
+      });
+
+      const inner = (result.AND as any[])[0].AND[0];
+      // Should have 2 AND conditions (one per selected choice)
+      expect(inner.AND).toHaveLength(2);
+      // Each condition should OR over language variants
+      expect(inner.AND[0].OR).toEqual(
+        expect.arrayContaining([
+          { data: { path: ["qMulti"], array_contains: ["Red"] } },
+          { data: { path: ["qMulti"], array_contains: ["红色"] } },
+        ])
+      );
+      expect(inner.AND[1].OR).toEqual(
+        expect.arrayContaining([
+          { data: { path: ["qMulti"], array_contains: ["Blue"] } },
+          { data: { path: ["qMulti"], array_contains: ["蓝色"] } },
+        ])
+      );
     });
 
     test("includesOne: regular choice match", () => {
@@ -908,18 +1027,6 @@ describe("Response Utils", () => {
         hidden1: [],
         hidden2: [],
       });
-    });
-  });
-
-  describe("generateAllPermutationsOfSubsets", () => {
-    test("with empty array returns empty", () => {
-      expect(generateAllPermutationsOfSubsets([])).toEqual([]);
-    });
-
-    test("with two elements returns 4 permutations", () => {
-      const out = generateAllPermutationsOfSubsets(["x", "y"]);
-      expect(out).toEqual(expect.arrayContaining([["x"], ["y"], ["x", "y"], ["y", "x"]]));
-      expect(out).toHaveLength(4);
     });
   });
 });

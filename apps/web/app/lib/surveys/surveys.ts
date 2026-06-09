@@ -41,7 +41,7 @@ const conditionOptions: Record<string, string[]> = {
   matrix: [""],
   address: ["is"],
   contactInfo: ["is"],
-  ranking: ["is"],
+  ranking: ["Includes either", "is"],
 };
 const filterOptions: Record<string, string[]> = {
   openText: ["Filled out", "Skipped"],
@@ -75,7 +75,7 @@ const getElementFilterOption = (
     case TSurveyElementTypeEnum.MultipleChoiceSingle:
       return {
         ...baseOption,
-        filterComboBoxOptions: element.choices?.map((c) => c.label) ?? [""],
+        filterComboBoxOptions: element.choices?.filter((c) => c.id !== "other").map((c) => c.label) ?? [""],
       };
     case TSurveyElementTypeEnum.MultipleChoiceMulti:
       return {
@@ -86,6 +86,11 @@ const getElementFilterOption = (
       return {
         ...baseOption,
         filterComboBoxOptions: element.choices?.map((_, idx) => `Picture ${idx + 1}`) ?? [""],
+      };
+    case TSurveyElementTypeEnum.Ranking:
+      return {
+        ...baseOption,
+        filterComboBoxOptions: element.choices?.map((c) => c.label) ?? [""],
       };
     case TSurveyElementTypeEnum.Matrix:
       return {
@@ -283,6 +288,11 @@ const processRankingFilter = (
     filters.data![elementId] = { op: "submitted" };
   } else if (filterType.filterComboBoxValue === "Skipped") {
     filters.data![elementId] = { op: "skipped" };
+  } else if (filterType.filterValue === "Includes either") {
+    filters.data![elementId] = {
+      op: "includesOne",
+      value: filterType.filterComboBoxValue as string[],
+    };
   }
 };
 
