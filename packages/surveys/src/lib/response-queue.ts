@@ -170,8 +170,10 @@ export class ResponseQueue {
     this.isRequestInProgress = true;
     const result = await this.sendResponseWithRetry(responseUpdate);
 
-    if (result.success) {
-      // Remove from IndexedDB on successful send
+    if (result.success || result.isTerminalClientError) {
+      // Remove from IndexedDB on successful send or terminal client error.
+      // Terminal 4xx (e.g. 409 "already submitted") means the server has already
+      // consumed this response — clean up locally to prevent infinite retries.
       const dbId = this.pendingDbIds.get(responseUpdate);
       if (dbId !== undefined) {
         void removePendingResponse(dbId);
@@ -299,6 +301,7 @@ export class ResponseQueue {
     success: boolean;
     quotaFullResponse?: TQuotaFullResponse;
     isRecaptchaError?: boolean;
+    isTerminalClientError?: boolean;
   }> {
     let attempts = 0;
     let quotaFullResponse: TQuotaFullResponse | null = null;
@@ -318,6 +321,14 @@ export class ResponseQueue {
         }
 
         return { success: true, quotaFullResponse: quotaFullResponse ?? undefined };
+      }
+
+      // Terminal client error (4xx): the server has permanently rejected this entry
+      // (e.g. 409 "already submitted" for single-use links). Retrying won't help —
+      // remove from the in-memory queue and signal the caller to clean up IndexedDB.
+      if (res.error?.status >= 400 && res.error?.status < 500) {
+        this.queue.shift();
+        return { success: false, isTerminalClientError: true };
       }
 
       if (this.isRecaptchaError(res.error)) {

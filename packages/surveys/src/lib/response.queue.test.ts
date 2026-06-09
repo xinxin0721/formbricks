@@ -646,4 +646,68 @@ describe("ResponseQueue", () => {
     expect(removePendingResponse).toHaveBeenCalledWith(10);
     expect(removePendingResponse).toHaveBeenCalledWith(11);
   });
+
+  // --- Terminal 4xx (e.g. 409 "already submitted") handling in processQueue ---
+
+  test("sendResponseWithRetry does not retry on 409 and returns isTerminalClientError", async () => {
+    queue.queue.push(responseUpdate);
+    const sendSpy = vi
+      .spyOn(queue, "sendResponse")
+      .mockResolvedValue(err({ code: "conflict", message: "already submitted", status: 409 }));
+
+    const result = await (queue as any).sendResponseWithRetry(responseUpdate);
+
+    expect(result.success).toBe(false);
+    expect(result.isTerminalClientError).toBe(true);
+    expect(sendSpy).toHaveBeenCalledTimes(1); // no retry
+    expect(queue.queue.length).toBe(0); // shifted from queue
+  });
+
+  test("processQueue removes entry from IndexedDB and queue on terminal 4xx", async () => {
+    const { removePendingResponse, countPendingResponses } = await import("./offline-storage");
+    vi.mocked(countPendingResponses).mockResolvedValue(1);
+
+    const offlineQueue = new ResponseQueue(
+      getConfig({ persistOffline: true, surveyId: "s1" }),
+      getSurveyState()
+    );
+    const finishedUpdate = { ...responseUpdate, finished: true };
+    offlineQueue.queue.push(finishedUpdate);
+    // Simulate the pendingDbIds mapping that add() would have created
+    (offlineQueue as any).pendingDbIds.set(finishedUpdate, 42);
+
+    vi.spyOn(offlineQueue, "sendResponse").mockResolvedValue(
+      err({ code: "conflict", message: "already submitted", status: 409 })
+    );
+
+    const result = await offlineQueue.processQueue();
+    expect(result.success).toBe(true);
+    expect(removePendingResponse).toHaveBeenCalledWith(42);
+    expect(offlineQueue.queue.length).toBe(0);
+  });
+
+  test("processQueue calls onResponseSendingFinished for terminal 4xx with finished response", async () => {
+    queue.queue.push({ ...responseUpdate, finished: true });
+    vi.spyOn(queue, "sendResponse").mockResolvedValue(
+      err({ code: "conflict", message: "already submitted", status: 409 })
+    );
+
+    await queue.processQueue();
+
+    expect(config.onResponseSendingFinished).toHaveBeenCalled();
+    expect(config.onResponseSendingFailed).not.toHaveBeenCalled();
+  });
+
+  test("sendResponseWithRetry still retries on 500 errors", async () => {
+    queue.queue.push(responseUpdate);
+    const sendSpy = vi
+      .spyOn(queue, "sendResponse")
+      .mockResolvedValue(err({ code: "internal_server_error", message: "server error", status: 500 }));
+
+    const result = await (queue as any).sendResponseWithRetry(responseUpdate);
+
+    expect(result.success).toBe(false);
+    expect(result.isTerminalClientError).toBeUndefined();
+    expect(sendSpy).toHaveBeenCalledTimes(config.retryAttempts); // retried
+  });
 });
