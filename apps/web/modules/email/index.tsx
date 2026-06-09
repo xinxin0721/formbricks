@@ -49,7 +49,7 @@ import { getOrganizationByWorkspaceId } from "@/lib/organization/service";
 import { TElementResponseMappingSurvey, getElementResponseMapping } from "@/lib/responses";
 import { getTranslate } from "@/lingodotdev/server";
 import { TVerificationRequestPurpose, buildVerificationLinks } from "@/modules/auth/lib/verification-links";
-import { resolveStorageUrl } from "@/modules/storage/utils";
+import { resolveStorageUrl, resolveStorageUrlAuto } from "@/modules/storage/utils";
 
 export const IS_SMTP_CONFIGURED = Boolean(SMTP_HOST && SMTP_PORT);
 
@@ -274,7 +274,7 @@ export const sendResponseFinishedEmail = async (
     ) {
       return {
         ...element,
-        response: element.response.map((url) => resolveStorageUrl(url)),
+        response: element.response.map((url) => resolveStorageUrlAuto(url)),
       };
     }
 
